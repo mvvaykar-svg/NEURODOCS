@@ -719,4 +719,4 @@ if st.session_state.current_page == "Videos":
         st.video(st.session_state.selected_video)
 
 st.divider()
-st.markdown("<p style='text-align:center;opacity:0.6;font-size:12px'>Made with Love by Viraj & Swapnil - D.R High School, Nandurbar<br>NeuroDocs AI - 2026</p>", unsafe_allow_html=True
+st.markdown("<p style='text-align:center;opacity:0.6;font-size:12px'>Made with Love by Viraj & Swapnil - D.R High School, Nandurbar<br>NeuroDocs AI - 2026</p>", unsafe_allow_html=True)
