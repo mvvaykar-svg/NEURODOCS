@@ -86,63 +86,68 @@ def speak_text_fast(text, lang_code="en"):
 def autoplay_audio(audio_bytes):
     b64 = base64.b64encode(audio_bytes).decode()
     st.markdown("<audio autoplay='true'><source src='data:audio/mp3;base64," + b64 + "' type='audio/mp3'></audio>", unsafe_allow_html=True)
-
-# THEME: Royal Blue + Cyan Only. Full Width Segmented Control.
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap');
 header[data-testid="stHeader"] { background: #020814 !important; border-bottom: 2px solid #00CFFF !important; }
-.stApp { background: linear-gradient(180deg, #04122E 0%, #020814 100%) !important; color: #EAF6FF !important; font-family: 'Inter', sans-serif; }
+.stApp { background: #020814 !important; color: #EAF6FF !important; font-family: 'Inter', sans-serif; }
 h1,h2,h3 { color: white !important; font-family: 'Sora', sans-serif; font-weight: 800 !important; }
 p, span, label { color: #CDE8FF !important; }
 .block-container { padding-top: 52px !important; max-width: 1080px !important; padding-left: 12px !important; padding-right: 12px !important; }
-/* SEGMENTED CONTROL - Full Screen Width - Royal Blue + Cyan */
+
+/* SEGMENTED BOX - Royal Blue + Cyan - Dark Theme - Light Border */
 div[data-testid="stSegmentedControl"] { width: 100% !important; max-width: 100% !important; display: block !important; }
-div[data-testid="stSegmentedControl"] > div { width: 100% !important; max-width: 100% !important; background: #0A1E4D !important; border: 2px solid #2A8CFF !important; border-radius: 16px !important; padding: 5px !important; gap: 5px !important; display: flex !important; flex-wrap: nowrap !important; }
-div[data-testid="stSegmentedControl"] button { flex: 1 1 0% !important; min-width: 0px !important; max-width: none !important; background: #123A7A !important; color: #D6EFFF !important; border-radius: 11px !important; font-weight: 700 !important; font-size: 13px !important; padding: 13px 2px !important; white-space: nowrap !important; border: none !important; }
-div[data-testid="stSegmentedControl"] button[data-testid="stSegmentedControlButtonActive"] { background: linear-gradient(135deg, #0033CC 0%, #0055FF 50%, #00CFFF 100%) !important; color: white !important; box-shadow: 0 0 18px rgba(0,200,255,0.6) !important; }
+div[data-testid="stSegmentedControl"] > div { width: 100% !important; max-width: 100% !important; background: #081A3D !important; border: 1.5px solid #7CD8FF !important; border-radius: 16px !important; padding: 5px !important; gap: 5px !important; display: flex !important; flex-wrap: nowrap !important; }
+div[data-testid="stSegmentedControl"] button { flex: 1 1 0% !important; min-width: 0px !important; max-width: none !important; background: #0A1E4D !important; color: #CDE8FF !important; border-radius: 11px !important; font-weight: 700 !important; font-size: 13px !important; padding: 13px 2px !important; white-space: nowrap !important; border: 1px solid transparent !important; }
+div[data-testid="stSegmentedControl"] button[data-testid="stSegmentedControlButtonActive"] { background: linear-gradient(135deg, #0033CC 0%, #0055FF 50%, #00CFFF 100%) !important; color: white !important; border: 1px solid #B8ECFF !important; box-shadow: 0 0 18px rgba(0,200,255,0.5) !important; }
 div[data-testid="stSegmentedControl"] label { display: none !important; }
-.top-bar { background: linear-gradient(135deg, #002A7A 0%, #0033CC 50%, #0055FF 100%) !important; border: 2px solid #4AB8FF !important; border-radius: 20px !important; padding: 20px !important; margin-bottom: 16px !important; }
+
+/* ALL MAIN BOXES - Dark Theme + Light Border - No Light Blue Fill */
+.top-bar { background: #081A3D !important; border: 1.5px solid #7CD8FF !important; border-radius: 20px !important; padding: 20px !important; margin-bottom: 16px !important; }
 .top-bar h1 { font-size: 30px !important; margin: 0px !important; }
 .top-bar p { font-size: 13px !important; margin: 6px 0px 0px 0px !important; color: #D6EFFF !important; line-height: 1.5 !important; }
-.hero-card { background: linear-gradient(135deg, #002A7A 0%, #003DCC 50%, #00A8E8 100%) !important; border: 2px solid #7CD8FF !important; border-radius: 20px !important; padding: 20px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card { background: linear-gradient(180deg, #0E2A5E 0%, #081A3D 100%) !important; border: 2px solid #2A8CFF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-blue { background: linear-gradient(135deg, #0E2A5E 0%, #081A3D 100%) !important; border: 2px solid #2A8CFF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-sky { background: linear-gradient(135deg, #0A3A7A 0%, #063A6B 100%) !important; border: 2px solid #00CFFF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-planner { background: linear-gradient(135deg, #0A3D24 0%, #062A18 100%) !important; border: 2px solid #2AFF8A !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-pdf { background: linear-gradient(135deg, #0A2A5E 0%, #081A3D 100%) !important; border: 2px solid #FFB84D !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-study { background: linear-gradient(135deg, #002A9A 0%, #0033CC 100%) !important; border: 2px solid #4AB8FF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-pink { background: linear-gradient(135deg, #6B0F4D 0%, #3D0A2E 100%) !important; border: 2px solid #FF5CA8 !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-orange { background: linear-gradient(135deg, #7A2A00 0%, #4D1200 100%) !important; border: 2px solid #FF8A3D !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-red { background: linear-gradient(135deg, #6B0F0F 0%, #3D0808 100%) !important; border: 2px solid #FF4D4D !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.card-video { background: linear-gradient(135deg, #2E122E 0%, #170A1A 100%) !important; border: 2px solid #FF5CA8 !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.tool-new { background: #0A1E4D !important; border: 1.5px solid #2A8CFF !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
-.tool-new-pink { background: #2E0A24 !important; border: 1.5px solid #FF5CA8 !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
-.tool-new-orange { background: #2E1500 !important; border: 1.5px solid #FF8A3D !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
-.tool-new-green { background: #0A2E1A !important; border: 1.5px solid #2AFF8A !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
-.tool-new-red { background: #2E0A0A !important; border: 1.5px solid #FF4D4D !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
-.challenge-card { background: linear-gradient(135deg, #002A7A, #0066CC) !important; border: 2px solid #7CD8FF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
-.tip-box { background: #0A1E4D !important; border: 1.5px solid #2A8CFF !important; border-left: 6px solid #00CFFF !important; border-radius: 12px !important; padding: 14px !important; margin-bottom: 16px !important; font-size: 12px !important; line-height: 1.6 !important; }
+.hero-card { background: #081A3D !important; border: 1.5px solid #7CD8FF !important; border-radius: 20px !important; padding: 20px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card { background: #0A1E4D !important; border: 1.5px solid #7CD8FF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-blue { background: #0A1E4D !important; border: 1.5px solid #7CD8FF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-sky { background: #081A3D !important; border: 1.5px solid #00CFFF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-planner { background: #062A18 !important; border: 1.5px solid #7DFFB8 !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-pdf { background: #0A1E4D !important; border: 1.5px solid #FFD08A !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.challenge-card { background: #081A3D !important; border: 1.5px solid #7CD8FF !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+
+/* TOOLS - NO BLUE - Dark Theme + Light Border */
+.card-study { background: #062A22 !important; border: 1.5px solid #7DFFD4 !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-pink { background: #2A0A1E !important; border: 1.5px solid #FFB8D8 !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-orange { background: #2A1500 !important; border: 1.5px solid #FFC08A !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-red { background: #2A0808 !important; border: 1.5px solid #FFB8B8 !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.card-video { background: #1E0A1E !important; border: 1.5px solid #FFB8D8 !important; border-radius: 18px !important; padding: 18px !important; margin-bottom: 16px !important; line-height: 1.6 !important; }
+.tool-new { background: #0F2A24 !important; border: 1.5px solid #7DFFD4 !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
+.tool-new-pink { background: #2A0A1E !important; border: 1.5px solid #FFB8D8 !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
+.tool-new-orange { background: #2A1500 !important; border: 1.5px solid #FFC08A !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
+.tool-new-green { background: #062A18 !important; border: 1.5px solid #7DFFB8 !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
+.tool-new-red { background: #2A0808 !important; border: 1.5px solid #FFB8B8 !important; border-radius: 16px !important; padding: 16px !important; margin-bottom: 12px !important; line-height: 1.6 !important; }
+
+.tip-box { background: #0A1E4D !important; border: 1.5px solid #7CD8FF !important; border-left: 6px solid #00CFFF !important; border-radius: 12px !important; padding: 14px !important; margin-bottom: 16px !important; font-size: 12px !important; line-height: 1.6 !important; }
 .section-title { font-size: 17px !important; font-weight: 800 !important; color: white !important; margin: 20px 0px 10px 0px !important; }
 .section-sub { font-size: 12px !important; color: #8FC8FF !important; margin-bottom: 14px !important; line-height: 1.5 !important; }
-.stButton>button { background: #0E2A5E !important; color: white !important; font-weight: 600 !important; border-radius: 13px !important; border: 2px solid #2A8CFF !important; padding: 12px !important; font-size: 13px !important; min-height: 46px !important; width: 100% !important; margin-bottom: 10px !important; margin-top: 4px !important; }
-.stButton>button:hover { background: #0066CC !important; border-color: #7CD8FF !important; }
-.stButton>button[kind="primary"] { background: linear-gradient(135deg, #0033CC, #00A8E8) !important; border: 2px solid #B8ECFF !important; border-radius: 13px !important; }
-.stTextInput>div>div>input, .stTextArea>div>div>textarea { background: #081A3D !important; color: white !important; border-radius: 13px !important; border: 2px solid #2A8CFF !important; }
-[data-testid="stSidebar"] { background: #020814 !important; border-right: 2px solid #2A8CFF; }
-.chat-user { max-width: 85% !important; margin-left: auto !important; margin-right: 0px !important; margin-top: 10px !important; margin-bottom: 6px !important; padding: 12px 14px !important; border-radius: 18px 18px 4px 18px !important; font-size: 13px !important; line-height: 1.6 !important; background: #0E2A5E !important; border: 1.5px solid #4AB8FF !important; color: white !important; }
-.chat-ai { max-width: 92% !important; margin-left: 0px !important; margin-right: auto !important; margin-top: 6px !important; margin-bottom: 14px !important; padding: 14px !important; border-radius: 18px 18px 18px 4px !important; font-size: 13.5px !important; line-height: 1.6 !important; background: #0A1E4D !important; border: 1.5px solid #2A8CFF !important; }
+.stButton>button { background: #0A1E4D !important; color: white !important; font-weight: 600 !important; border-radius: 13px !important; border: 1.5px solid #7CD8FF !important; padding: 12px !important; font-size: 13px !important; min-height: 46px !important; width: 100% !important; margin-bottom: 10px !important; margin-top: 4px !important; }
+.stButton>button:hover { background: #123A7A !important; border-color: #B8ECFF !important; }
+.stButton>button[kind="primary"] { background: linear-gradient(135deg, #0033CC, #00A8E8) !important; border: 1.5px solid #B8ECFF !important; border-radius: 13px !important; }
+.stTextInput>div>div>input, .stTextArea>div>div>textarea { background: #081A3D !important; color: white !important; border-radius: 13px !important; border: 1.5px solid #7CD8FF !important; }
+[data-testid="stSidebar"] { background: #020814 !important; border-right: 1.5px solid #7CD8FF; }
+.chat-user { max-width: 85% !important; margin-left: auto !important; margin-right: 0px !important; margin-top: 10px !important; margin-bottom: 6px !important; padding: 12px 14px !important; border-radius: 18px 18px 4px 18px !important; font-size: 13px !important; line-height: 1.6 !important; background: #0A1E4D !important; border: 1.5px solid #7CD8FF !important; color: white !important; }
+.chat-ai { max-width: 92% !important; margin-left: 0px !important; margin-right: auto !important; margin-top: 6px !important; margin-bottom: 14px !important; padding: 14px !important; border-radius: 18px 18px 18px 4px !important; font-size: 13.5px !important; line-height: 1.6 !important; background: #081A3D !important; border: 1.5px solid #7CD8FF !important; }
 .chat-label { font-size: 9px !important; font-weight: 800 !important; color: #00CFFF !important; margin-bottom: 6px !important; letter-spacing: 1.2px !important; }
-.login-box { background: linear-gradient(180deg, #002A7A, #020814) !important; border: 2px solid #4AB8FF !important; border-radius: 24px !important; padding: 28px 20px !important; text-align: center !important; line-height: 1.6 !important; }
+.login-box { background: #081A3D !important; border: 1.5px solid #7CD8FF !important; border-radius: 24px !important; padding: 28px 20px !important; text-align: center !important; line-height: 1.6 !important; }
 .login-box h1 { font-size: 34px !important; margin: 0px !important; }
 .login-box p { font-size: 14px !important; color: #B8DCFF !important; line-height: 1.6 !important; }
 .stats-row { display: flex !important; gap: 8px !important; margin-bottom: 14px !important; }
-.stat-card { flex: 1 !important; background: #0A1E4D !important; border: 2px solid #2A8CFF !important; border-radius: 14px !important; padding: 12px 2px !important; text-align: center !important; }
+.stat-card { flex: 1 !important; background: #0A1E4D !important; border: 1.5px solid #7CD8FF !important; border-radius: 14px !important; padding: 12px 2px !important; text-align: center !important; }
 .stat-card b { display: block !important; font-size: 18px !important; color: white !important; }
 .stat-card span { font-size: 10px !important; color: #8FC8FF !important; }
-.latest-box { max-width: 96% !important; background: linear-gradient(135deg, #0E2A5E, #081A3D) !important; border: 2px solid #7CD8FF !important; border-radius: 18px 18px 18px 4px !important; padding: 16px !important; margin-bottom: 14px !important; font-size: 13.5px !important; line-height: 1.6 !important; }
+.latest-box { max-width: 96% !important; background: #0A1E4D !important; border: 1.5px solid #7CD8FF !important; border-radius: 18px 18px 18px 4px !important; padding: 16px !important; margin-bottom: 14px !important; font-size: 13.5px !important; line-height: 1.6 !important; }
 </style>
 """, unsafe_allow_html=True)
+
 
 if "chat" not in st.session_state:
     init_db()
