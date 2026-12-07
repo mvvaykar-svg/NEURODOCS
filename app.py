@@ -479,7 +479,6 @@ with st.sidebar:
             st.session_state.chat = []
             st.session_state.current_session_idx = None
             st.rerun()
-
 st.markdown("### 🧠 Choose Your Brain")
 brain_pick = seg_box("brain_sel", ["🤖 LLM", "📄 RAG"])
 if brain_pick == "🤖 LLM" and st.session_state.bot_mode != "LLM Bot":
@@ -503,16 +502,17 @@ st.markdown(f"<div class='tip-box'>You are on: <b>{st.session_state.current_page
 if st.session_state.current_page == "Chat":
     st.markdown("<div class='section-title'>🔥 Trending Questions</div><div class='section-sub'>Select one, press Ask.<br>Easy and fast.</div>", unsafe_allow_html=True)
     trending = [
-        "Teach me Gen AI from zero to advanced - full roadmap",
-        "How to become a Gen AI Engineer?",
-        "Teach me Python from zero - Day 1 to Day 7 plan",
-        "How to learn AI in 30 days?",
-        "What is ChatGPT and LLM? Simple example",
-        "Teach me JavaScript from zero",
-        "How to get a job in AI?",
-        "What is RAG? Simple example",
-        "Teach me Machine Learning from zero",
-    ]
+        "Explain Class 10 Science Chapter 1 in simple language",
+        "How to remember Trigonometry formulas? Give me a trick",
+        "Python Day 1 - How to make my first program?",
+        "What is AI? Explain it to a Class 10 student",
+        "How to do homework with ChatGPT in the right way?",
+        "Make a 30 day plan for Class 10 Board exams",
+        "What is RAG? Explain with a simple example",
+        "What is Machine Learning? Give a real life example",
+        "How to score 35+ in Science paper? Give tips",
+                ]
+
     trend_pick = st.selectbox("Pick a trending question", trending, key="trending_select_main")
     if st.button("Ask This Question", key="trending_ask_btn", type="primary", use_container_width=True):
         if "Gen AI from zero" in trend_pick:
