@@ -91,14 +91,14 @@ st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Sora:wght@600;700;800&display=swap');
 .stApp { background: #020814 !important; color: #EAF6FF !important; font-family: 'Inter', sans-serif; }
-header[data-testid="stHeader"] { background: #020814 !important; border-bottom: 2px solid #00CFFF !important; }
+header[data-testid="stHeader"] { background: #010A1F !important; border-bottom: 2px solid #00CFFF !important; }
 h1,h2,h3 { color: white !important; font-family: 'Sora', sans-serif; font-weight: 800 !important; letter-spacing: -0.3px !important; }
 p, span, label { color: #CDE8FF !important; }
 .block-container { padding-top: 48px !important; max-width: 1080px !important; padding-left: 12px !important; padding-right: 12px !important; }
 div[data-testid="stHorizontalBlock"] { display: flex !important; flex-wrap: nowrap !important; gap: 6px !important; width: 100% !important; background: #081A3D !important; border: 1.5px solid #7CD8FF !important; border-radius: 18px !important; padding: 6px !important; box-shadow: 0 8px 30px rgba(0,0,0,0.35) !important; }
 div[data-testid="stColumn"] { flex: 1 1 0% !important; min-width: 0px !important; max-width: none !important; padding: 0px !important; }
 div[data-testid="stColumn"] > div { width: 100% !important; }
-.stButton>button { background: #0A1E4D !important; background-color: #0A1E4D !important; color: #CDE8FF !important; font-weight: 700 !important; border-radius: 12px !important; border: 1px solid rgba(255,255,255,0.08) !important; padding: 13px 2px !important; font-size: 13px !important; min-height: 48px !important; width: 100% !important; margin: 0px !important; white-space: nowrap !important; box-shadow: none !important; transition: 0.2s !important; }
+.stButton>button { background: #0A2A6B !important; background-color: #0A1E4D !important; color: #CDE8FF !important; font-weight: 700 !important; border-radius: 12px !important; border: 1px solid rgba(255,255,255,0.08) !important; padding: 13px 2px !important; font-size: 13px !important; min-height: 48px !important; width: 100% !important; margin: 0px !important; white-space: nowrap !important; box-shadow: none !important; transition: 0.2s !important; }
 .stButton>button:hover { background: #123A7A !important; border-color: #7CD8FF !important; color: white !important; }
 .stButton>button[kind="primary"] { background: linear-gradient(135deg, #0033CC 0%, #0055FF 45%, #00CFFF 100%) !important; background-color: #0055FF !important; color: white !important; border: 1px solid #B8ECFF !important; box-shadow: 0 0 20px rgba(0,200,255,0.55) !important; }
 div[data-testid="stVerticalBlock"] > div > div > div[data-testid="stButton"] > button { margin-bottom: 10px !important; margin-top: 4px !important; }
