@@ -193,7 +193,7 @@ if "planner_hours" not in st.session_state:
 if "quick_pick" not in st.session_state:
     st.session_state.quick_pick = "📚 Learn"
 if "chat_act" not in st.session_state:
-    st.session_state.chat_act = "📤 Send"
+    st.session_state.chat_act = "Send"
 if "brain_sel" not in st.session_state:
     st.session_state.brain_sel = "🤖 LLM"
 if "nav_sel" not in st.session_state:
@@ -360,11 +360,11 @@ if not st.session_state.user:
 level = "Beginner"
 xp = st.session_state.analytics["xp"]
 if xp >= 100:
-    level = "Advanced"
+    level = "master"
 elif xp >= 50:
-    level = "Intermediate"
+    level = "moderate"
 elif xp >= 20:
-    level = "Learning"
+    level = "beginner"
 xp_percent = min(int((xp % 100) / 100 * 100), 100)
 st.markdown(f"<div class='top-bar'><div><h1>🧠 NeuroDocs AI</h1><p>Welcome back, <b>{st.session_state.user}</b> 👋<br>Level: {level} • Goal: {st.session_state.goal}</p></div></div>", unsafe_allow_html=True)
 focus_list = ["Gen AI Roadmap - Day 1: Python Basics", "Python - Variables and Loops", "LLM - What is LLM?", "RAG - How PDF Chat Works", "Interview Prep - Top 5 Questions"]
