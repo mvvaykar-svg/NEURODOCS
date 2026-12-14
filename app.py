@@ -559,7 +559,7 @@ if st.session_state.current_page == "Chat":
 
 if st.session_state.current_page == "Tools":
     st.markdown("<div class='section-title'>🛠️ Tools</div><div class='section-sub'>Every tool in a separate card.<br>1, 2, 3, 4 - One below the other.</div>", unsafe_allow_html=True)
- topic = st.text_input("Write Topic - e.g. Python, Gen AI, LLM", placeholder="Type Python...", key="tool_topic_input_main", value=st.session_state.tool_topic)
+topic = st.text_input("Write Topic - e.g. Python, Gen AI, LLM", placeholder="Type Python...", key="tool_topic_input_main", value=st.session_state.tool_topic)
     st.session_state.tool_topic = topic
     st.markdown("<div class='section-title'>1. 📚 Study Tools</div>", unsafe_allow_html=True)
     st.markdown("<div class='card-study'><b>Learn, Test and Remember</b><br>Quiz, Notes, Flashcards, Mind Map, Teach Me<br>Start learning today.</div>", unsafe_allow_html=True)
