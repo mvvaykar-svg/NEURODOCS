@@ -190,6 +190,8 @@ if "brain_sel" not in st.session_state:
     st.session_state.brain_sel = "🤖 LLM"
 if "nav_sel" not in st.session_state:
     st.session_state.nav_sel = "💬 Chat"
+
+# BUG FIX - Purane bina emoji wale values ko naye emoji wale me badlo, taaki KeyError na aaye
 if st.session_state.get("brain_sel") in ["LLM", "RAG"]:
     st.session_state.brain_sel = "🤖 LLM" if st.session_state.brain_sel == "LLM" else "📄 RAG"
 if st.session_state.get("nav_sel") in ["Chat", "Tools", "PDF", "Videos"]:
@@ -559,7 +561,7 @@ if st.session_state.current_page == "Chat":
 
 if st.session_state.current_page == "Tools":
     st.markdown("<div class='section-title'>🛠️ Tools</div><div class='section-sub'>Every tool in a separate card.<br>1, 2, 3, 4 - One below the other.</div>", unsafe_allow_html=True)
-topic = st.text_input("Write Topic - e.g. Python, Gen AI, LLM", placeholder="Type Python...", key="tool_topic_input_main", value=st.session_state.tool_topic)
+    topic = st.text_input("Write Topic - e.g. Python, Gen AI, LLM", placeholder="Type Python...", key="tool_topic_input_main", value=st.session_state.tool_topic)
     st.session_state.tool_topic = topic
     st.markdown("<div class='section-title'>1. 📚 Study Tools</div>", unsafe_allow_html=True)
     st.markdown("<div class='card-study'><b>Learn, Test and Remember</b><br>Quiz, Notes, Flashcards, Mind Map, Teach Me<br>Start learning today.</div>", unsafe_allow_html=True)
@@ -715,7 +717,12 @@ if st.session_state.current_page == "Videos":
         v_pick = seg_box(f"video_act_{i}", ["Load", "Summary", "Quiz"])
         if v_pick == "Load":
             if st.button("Load This Video", key=f"load_video_{i}"):
-set_pending(f"Make summary of {video['title']} in 10 points. Simple English.")
+                st.session_state.selected_video = video["url"]
+                st.video(video["url"])
+                st.success("Video Loaded!")
+        if v_pick == "Summary":
+            if st.button("Get Summary", key=f"video_summary_{i}"):
+                set_pending(f"Make summary of {video['title']} in 10 points. Simple English.")
         if v_pick == "Quiz":
             if st.button("Get Quiz", key=f"video_quiz_{i}"):
                 set_pending(f"Make 5 MCQs on {video['title']} with options and answers. Simple English.")
