@@ -1,6 +1,6 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import time, os, requests, base64, re, sqlite3, hashlib, tempfile, math, html as _html
+import json, time, os, requests, base64, re, sqlite3, hashlib, tempfile, math, html as _html
 import pandas as pd
 import altair as alt
 from contextlib import contextmanager
@@ -31,15 +31,18 @@ def get_user_db():
     return conn
 user_db = get_user_db()
 
+def voice_code():
+    return {"Hindi": "hi", "Marathi": "mr"}.get(st.session_state.get("lang"), "en")
+
 def clean_for_voice(text):
     text = re.sub(r'[\U00010000-\U0010ffff]', '', text)
-    text = re.sub(r'[^A-Za-z0-9\s.,?!]', ' ', text)
+    text = re.sub(r'[^A-Za-z0-9\u0900-\u097F\s.,?!]', ' ', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text[:1200]
 
 def build_prompt(question, mode, detail, lang, extra, bot_mode, context=""):
     detail_map = {1: "Answer in 1 line", 2: "Answer in short", 3: "Answer in detail", 4: "Answer in very detail with example", 5: "Answer like a full chapter with headings"}
-    lang_map = {"English": "Answer in English", "Simple English": "Answer in very simple English"}
+    lang_map = {"English": "Answer in English", "Simple English": "Answer in very simple English", "Hindi": "Answer in simple Hindi using Devanagari script", "Marathi": "Answer in simple Marathi using Devanagari script"}
     detail_text = detail_map.get(detail, "Answer in detail")
     lang_text = lang_map.get(lang, "Answer in English")
     if bot_mode == "LLM Bot":
@@ -52,7 +55,7 @@ def transcribe_voice(audio_bytes, groq_key):
         if not groq_key:
             return ""
         files = {"file": ("voice.wav", audio_bytes, "audio/wav")}
-        data = {"model": "whisper-large-v3", "language": "en"}
+        data = {"model": "whisper-large-v3", "language": voice_code()}
         headers = {"Authorization": f"Bearer {groq_key}"}
         r = requests.post("https://api.groq.com/openai/v1/audio/transcriptions", headers=headers, files=files, data=data, timeout=30)
         if r.status_code == 200:
@@ -79,8 +82,9 @@ def call_groq_llm(prompt, groq_key, model_name="openai/gpt-oss-120b", temperatur
     except Exception as e:
         return "Error: " + str(e)[:200]
 
-def speak_text_fast(text, lang_code="en"):
+def speak_text_fast(text, lang_code=None):
     try:
+        lang_code = lang_code or voice_code()
         from gtts import gTTS
         clean = clean_for_voice(text)
         if not clean:
@@ -269,7 +273,6 @@ div[class*="st-key-panel_"]{background:linear-gradient(160deg,rgba(29,82,56,.40)
 @media (prefers-reduced-motion:reduce){.mq-track,.cradle i,.sb-sign,.sb-ring:before,.modepill i{animation:none !important;}}
 </style>
 """
-
 EXTRA_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Space+Mono:wght@400;700&display=swap');
@@ -320,6 +323,7 @@ div[data-testid="stHorizontalBlock"]:has(.st-key-nav_sel_btn_Chat) .stButton>but
 .mtable td.g{font-weight:800;}
 </style>
 """
+
 MODES = {
     "LLM": {"hex": "#3d7bff", "rgb": "61,123,255", "chalk": "#a9c3ff", "label": "LLM Bot", "tag": "Answers from the model's own knowledge.", "name": "LLM"},
     "RAG": {"hex": "#ff3347", "rgb": "255,51,71", "chalk": "#ffadb5", "label": "RAG Bot", "tag": "Answers only from your PDF. Upload one to start.", "name": "RAG"},
@@ -329,11 +333,11 @@ LOGIN_ACC = {"hex": "#35d07f", "rgb": "53,208,127"}
 def inject_theme(hex_c, rgb):
     st.markdown(THEME_CSS, unsafe_allow_html=True)
     st.markdown(EXTRA_CSS, unsafe_allow_html=True)
+    st.markdown(FX_CSS, unsafe_allow_html=True)
     st.markdown("<style>:root{--acc:" + hex_c + ";--acc-rgb:" + rgb + ";}</style>", unsafe_allow_html=True)
 
-_FONTS = "@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Manrope:wght@500;700&family=Caveat+Brush&family=JetBrains+Mono:wght@500&family=Syne:wght@700;800&family=Space+Mono:wght@400;700&display=swap');"
+_FONTS = "@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Manrope:wght@500;700&family=Caveat+Brush&family=JetBrains+Mono:wght@500&family=Syne:wght@700;800&family=Space+Mono:wght@400;700&family=Unbounded:wght@600;800&display=swap');"
 
-# --- HOME HERO: green chalkboard (black frame), swinging, scene changes with LLM / RAG ---
 HERO_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 __FONTS__
 *{box-sizing:border-box}
@@ -364,7 +368,7 @@ svg.scene{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
 @keyframes swing2{from{transform:rotate(-10deg)}to{transform:rotate(10deg)}}
 .hang svg{display:block;width:60px;height:22px}.hang line{stroke:#c0c4bd;stroke-width:1.6}
 .tag{background:#000;color:#fff;border:1.5px solid __HEX__;border-radius:16px;padding:11px 22px 12px;text-align:center;min-width:160px;max-width:280px;box-shadow:0 14px 34px rgba(0,0,0,.8),0 0 28px rgba(__RGB__,.38)}
-.tag b{display:block;font:800 23px 'Syne',sans-serif;letter-spacing:.01em;color:#fff}
+.tag b{display:block;font:800 18px 'Unbounded',sans-serif;letter-spacing:.01em;color:#fff}
 .tag span{display:block;font:400 10.5px 'Space Mono',monospace;color:#c9d1ca;margin-top:4px;line-height:1.5;letter-spacing:.02em}
 .d{animation:draw .9s ease-out forwards}
 @keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
@@ -450,6 +454,7 @@ function frame(){
 size();frame();window.addEventListener('resize',function(){size();if(reduce)frame();});
 })();
 </script></body></html>"""
+
 LOGIN_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 __FONTS__
 *{box-sizing:border-box}
@@ -511,6 +516,7 @@ window.addEventListener('resize',size);
 })();
 </script></body></html>"""
 
+# --- LEVEL TRACK (XP ladder + counters) ---
 LEVEL_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 __FONTS__
 *{box-sizing:border-box}
@@ -553,7 +559,6 @@ document.querySelectorAll('[data-n]').forEach(function(e){var n=+e.dataset.n,t0=
  requestAnimationFrame(s)});
 </script></body></html>"""
 
-# --- PAGE BANNERS (green board, black frame) ---
 BANNER_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 __FONTS__
 *{box-sizing:border-box}
@@ -753,6 +758,11 @@ if "marks_df" not in st.session_state:
     ])
 if "exam_history" not in st.session_state:
     st.session_state.exam_history = []
+for _k, _v in {"tool_view": None, "quiz": None, "cards": None, "focus_sessions": 0, "shown_mode": None, "typed_sig": ""}.items():
+    if _k not in st.session_state:
+        st.session_state[_k] = _v
+if "badges_seen" not in st.session_state:
+    st.session_state.badges_seen = set()
 
 def save_current_session():
     if st.session_state.chat:
@@ -787,6 +797,7 @@ def send_on_enter():
     if q:
         st.session_state.pending_q = q
         st.session_state.main_chat_input_main = ""
+
 def switch_to_llm():
     st.session_state.bot_mode = "LLM Bot"
     st.session_state.current_page = "Chat"
@@ -814,6 +825,297 @@ def seg_box(key, options):
                 st.rerun()
     return st.session_state.get(key, options[0])
 
+# ============================================================
+#  v2 : mode-switch cinematic, RAG pipeline, badges, live tools
+# ============================================================
+PALETTE = ["#3d7bff", "#35d07f", "#ffb020", "#ff3347", "#a96bff", "#22d3ee", "#ff7ac6", "#c6f432", "#ff8a3d", "#7dd3fc"]
+TOOL_COLORS = {"b": "#3d7bff", "g": "#35d07f", "r": "#ff3347", "y": "#ffb020", "p": "#a96bff", "c": "#22d3ee"}
+TOOLBTN_CSS = "<style>" + "".join(
+    'div[class*="st-key-tgb_%s_"] button{background:#000 !important;border:1px solid %s !important;color:#fff !important;min-height:40px !important;font-size:12px !important;border-radius:12px !important;margin-top:-2px;}'
+    'div[class*="st-key-tgb_%s_"] button:hover{background:%s !important;color:#000 !important;}' % (k, v, k, v)
+    for k, v in TOOL_COLORS.items()) + "</style>"
+
+FX_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Space+Mono:wght@400;700&display=swap');
+.t-c{--ac:#22d3ee;--acr:34,211,238;}
+.section-title{font-family:'Unbounded',sans-serif !important;font-weight:800 !important;font-size:15px !important;letter-spacing:0 !important;}
+.tool b,.kpi b{font-family:'Unbounded',sans-serif !important;}
+/* ---------- tool tiles ---------- */
+.tile{position:relative;overflow:hidden;background:radial-gradient(130px 100px at 100% 0,rgba(var(--acr),.32),transparent 70%),#050505;border:1px solid rgba(var(--acr),.45);border-radius:22px;padding:14px 14px 12px;min-height:132px;margin-bottom:6px;box-shadow:0 12px 30px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.06);}
+.tile .ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-size:22px;background:rgba(var(--acr),.18);border:1px solid rgba(var(--acr),.55);box-shadow:0 0 22px rgba(var(--acr),.4);margin-bottom:10px;}
+.tile b{display:block;font:800 12.5px/1.25 'Unbounded',sans-serif;color:#fff;margin-bottom:5px;}
+.tile span{display:block;color:#8d968f !important;font-size:11.5px;line-height:1.45;}
+.tile i.tg{position:absolute;right:10px;top:10px;font:700 8px 'Space Mono',monospace;letter-spacing:.12em;font-style:normal;text-transform:uppercase;color:rgb(var(--acr));border:1px solid rgba(var(--acr),.6);border-radius:99px;padding:2px 7px;}
+.st-key-toolgrid div[data-testid="stHorizontalBlock"]{background:transparent !important;border:0 !important;box-shadow:none !important;padding:0 !important;margin:0 0 8px !important;gap:10px !important;}
+.st-key-toolgrid div[data-testid="stColumn"],.st-key-toolgrid div[data-testid="column"]{flex:1 1 0% !important;min-width:0 !important;}
+.st-key-quizbox div[role="radiogroup"]{flex-direction:column !important;flex-wrap:nowrap !important;}
+.st-key-quizbox div[role="radiogroup"]>label{width:100% !important;border-radius:14px !important;}
+/* ---------- mode switch cinematic ---------- */
+.modefx{position:fixed;inset:0;z-index:99999;pointer-events:none;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 50% 50%,rgba(var(--fx),.55),rgba(0,0,0,.97) 68%);animation:fxlife 2s ease-in-out forwards;}
+@keyframes fxlife{0%{opacity:0}12%{opacity:1}72%{opacity:1}100%{opacity:0;visibility:hidden}}
+.modefx:before{content:"";position:absolute;inset:-10px 0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 1px,transparent 1px 4px);animation:fxscan .8s linear infinite;}
+@keyframes fxscan{to{transform:translateY(8px)}}
+.modefx .ring{position:absolute;width:140px;height:140px;border-radius:50%;border:3px solid rgb(var(--fx));animation:fxring 1.6s ease-out infinite;}
+.modefx .ring.r2{animation-delay:.55s}
+@keyframes fxring{from{transform:scale(.4);opacity:.95}to{transform:scale(6);opacity:0}}
+.modefx .core{position:relative;text-align:center;animation:fxpop .75s cubic-bezier(.2,1.4,.4,1) both;}
+@keyframes fxpop{from{transform:scale(.4) rotate(-6deg);opacity:0;filter:blur(10px)}to{transform:none;opacity:1;filter:none}}
+.modefx .big{font:800 clamp(56px,18vw,104px)/1 'Unbounded',sans-serif;color:#fff;letter-spacing:-.02em;text-shadow:0 0 44px rgb(var(--fx)),4px 0 rgba(255,51,71,.75),-4px 0 rgba(61,123,255,.75);animation:fxglitch .5s steps(2) 3;}
+@keyframes fxglitch{0%{transform:translateX(0)}30%{transform:translateX(-5px) skewX(6deg)}60%{transform:translateX(5px) skewX(-6deg)}100%{transform:none}}
+.modefx .sub{margin-top:16px;font:700 11.5px 'Space Mono',monospace;letter-spacing:.28em;color:#fff;text-transform:uppercase;}
+.modefx .chips{margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.modefx .chips span{font:700 10px 'Space Mono',monospace;letter-spacing:.12em;color:#fff;border:1px solid rgba(var(--fx),.9);background:rgba(var(--fx),.2);border-radius:99px;padding:5px 12px;text-transform:uppercase;}
+/* ---------- RAG pipeline ---------- */
+.pipe{display:flex;align-items:center;gap:4px;background:#000;border:1px solid rgba(var(--acc-rgb),.5);border-radius:22px;padding:16px 10px;margin:10px 0;box-shadow:0 0 30px rgba(var(--acc-rgb),.15);}
+.pipe .st{flex:1;text-align:center;opacity:.35;transition:all .3s;}
+.pipe .st.on{opacity:1;}
+.pipe .dot{width:40px;height:40px;border-radius:50%;margin:0 auto 7px;display:grid;place-items:center;font-size:18px;background:#0b0b0b;border:2px solid #333;}
+.pipe .st.on .dot{border-color:var(--acc);box-shadow:0 0 20px rgba(var(--acc-rgb),.8);}
+.pipe .st.now .dot{animation:pipepulse .9s ease-in-out infinite;}
+@keyframes pipepulse{50%{transform:scale(1.18)}}
+.pipe small{display:block;font:700 9px 'Space Mono',monospace;color:#cfd6cb;letter-spacing:.08em;text-transform:uppercase;}
+.pipe .ln{flex:0 0 12px;height:2px;background:#333;margin-bottom:22px;}
+.pipe .ln.on{background:var(--acc);box-shadow:0 0 8px var(--acc);}
+.src{display:inline-flex;align-items:center;gap:6px;font:700 10.5px 'Space Mono',monospace;color:#fff;border:1px solid rgba(var(--acc-rgb),.75);background:rgba(var(--acc-rgb),.15);border-radius:99px;padding:5px 11px;margin:8px 6px 0 0;}
+/* ---------- badges ---------- */
+.badges{display:flex;gap:9px;overflow-x:auto;padding:6px 2px 12px;margin:0 0 4px;scrollbar-width:none;}
+.bdg{flex:0 0 auto;width:92px;text-align:center;background:#050505;border:1px solid #222;border-radius:18px;padding:11px 6px;opacity:.4;filter:grayscale(1);}
+.bdg.on{opacity:1;filter:none;border-color:var(--bc);box-shadow:0 0 24px color-mix(in srgb,var(--bc) 40%,transparent);}
+.bdg i{display:block;font-style:normal;font-size:25px;}
+.bdg b{display:block;margin-top:5px;font:700 9px 'Space Mono',monospace;letter-spacing:.05em;color:#fff;}
+/* ---------- quiz ---------- */
+.qcard{background:#000;border:1px solid #262626;border-left:4px solid var(--k);border-radius:18px;padding:14px 16px;margin:14px 0 6px;}
+.qcard small{display:block;font:700 9.5px 'Space Mono',monospace;letter-spacing:.14em;color:var(--k);margin-bottom:5px;}
+.qcard b{display:block;font:700 14.5px/1.45 'Manrope',sans-serif;color:#fff;}
+.qcard .ex{margin-top:8px;font-size:12.5px;color:#9aa39c;line-height:1.5;}
+.qcard .yr{margin-top:8px;font-size:12.5px;color:#cfd6cb;}
+.scorebox{display:flex;align-items:center;gap:16px;background:#000;border:1px solid #262626;border-radius:24px;padding:16px;margin:8px 0 12px;}
+.scorebox b{display:block;font:800 18px 'Unbounded',sans-serif;color:#fff;}
+.scorebox span{display:block;color:#9aa39c !important;font-size:13px;margin-top:4px;line-height:1.5;}
+</style>
+"""
+
+def pipe_html(step):
+    steps = [("📄", "Your PDF"), ("🔎", "Search"), ("🧠", "LLM"), ("✨", "Answer")]
+    out = "<div class='pipe'>"
+    for i, (ic, lab) in enumerate(steps, 1):
+        cls = "on" if i <= step else ""
+        if i == step:
+            cls += " now"
+        out += "<div class='st " + cls + "'><div class='dot'>" + ic + "</div><small>" + lab + "</small></div>"
+        if i < len(steps):
+            out += "<div class='ln " + ("on" if i < step else "") + "'></div>"
+    return out + "</div>"
+
+def modefx_html(mode_key):
+    if mode_key == "RAG":
+        rgb, big, sub, chips = "255,51,71", "RAG", "Reading your PDF", ["Retrieval", "Citations", "Grounded"]
+    else:
+        rgb, big, sub, chips = "61,123,255", "LLM", "General knowledge brain", ["Reasoning", "Creative", "Fast"]
+    return ("<div class='modefx' style='--fx:" + rgb + "'><div class='ring'></div><div class='ring r2'></div><div class='core'><div class='big'>" + big
+            + "</div><div class='sub'>" + sub + "</div><div class='chips'>" + "".join("<span>" + c + "</span>" for c in chips) + "</div></div></div>")
+
+def badge_list():
+    a = st.session_state.analytics
+    return [
+        ("First Ask", "💬", "#3d7bff", a["questions"] >= 1),
+        ("Curious", "🔥", "#ff3347", a["questions"] >= 10),
+        ("Quiz Whiz", "🧪", "#35d07f", a["quizzes"] >= 1),
+        ("Quiz Master", "🏆", "#ffb020", a["quizzes"] >= 3),
+        ("PDF Pro", "📄", "#22d3ee", st.session_state.doc_name != "No Document"),
+        ("Analyst", "📊", "#a96bff", len(st.session_state.exam_history) >= 1),
+        ("Focused", "⏱️", "#ff7ac6", st.session_state.focus_sessions >= 1),
+        ("Power 100", "⚡", "#c6f432", a["xp"] >= 100),
+    ]
+
+def badges_html():
+    items = badge_list()
+    seen = st.session_state.badges_seen
+    for name, _, _, ok in items:
+        if ok and name not in seen:
+            seen.add(name)
+            try:
+                st.toast("Badge unlocked: " + name)
+            except Exception:
+                pass
+    return "<div class='badges'>" + "".join(
+        "<div class='bdg " + ("on" if ok else "") + "' style='--bc:" + col + "'><i>" + ic + "</i><b>" + nm.upper() + "</b></div>"
+        for nm, ic, col, ok in items) + "</div>"
+
+def score_ring(pct, color):
+    return ("<svg width='110' height='110' viewBox='0 0 120 120'><circle cx='60' cy='60' r='50' stroke='#1a1a1a' stroke-width='10' fill='none'/>"
+            "<circle cx='60' cy='60' r='50' stroke='" + color + "' stroke-width='10' fill='none' stroke-linecap='round' transform='rotate(-90 60 60)' stroke-dasharray='0 314'>"
+            "<animate attributeName='stroke-dasharray' from='0 314' to='" + str(round(pct / 100 * 314)) + " 314' dur='1.2s' fill='freeze'/></circle>"
+            "<text x='60' y='68' text-anchor='middle' fill='#fff' font-size='24' font-weight='800' font-family='Unbounded,sans-serif'>" + str(pct) + "%</text></svg>")
+
+def llm_json(prompt):
+    raw = call_groq_llm(prompt, GROQ_KEY, st.session_state.model_name, 0.4)
+    txt = re.sub(r"```(?:json)?", "", raw).strip()
+    m = re.search(r"\[.*\]", txt, flags=re.S)
+    if not m:
+        return None, raw
+    try:
+        return json.loads(m.group(0)), raw
+    except Exception:
+        return None, raw
+
+def valid_quiz(items):
+    out = []
+    for it in items or []:
+        try:
+            opts = [str(o) for o in it["options"]]
+            ans = int(it["answer"])
+            if len(opts) >= 2 and 0 <= ans < len(opts) and str(it["q"]).strip():
+                out.append({"q": str(it["q"]).strip(), "options": opts[:4], "answer": ans if ans < 4 else 0, "explain": str(it.get("explain", ""))})
+        except Exception:
+            continue
+    return out
+
+def valid_cards(items):
+    out = []
+    for it in items or []:
+        try:
+            q, a = str(it["q"]).strip(), str(it["a"]).strip()
+            if q and a:
+                out.append({"q": q, "a": a})
+        except Exception:
+            continue
+    return out
+
+FLASH_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+__FONTS__
+*{box-sizing:border-box}html,body{margin:0;background:transparent;font-family:'Manrope',sans-serif;color:#fff}
+.top{display:flex;justify-content:space-between;font:700 11px 'Space Mono',monospace;letter-spacing:.1em;color:#9aa39c;margin:4px 6px 10px}
+.scene{perspective:1100px;height:250px}
+.card{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .7s cubic-bezier(.2,.9,.3,1.1);cursor:pointer}
+.card.flip{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:26px;padding:22px 20px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border:1px solid rgba(__RGB__,.65)}
+.front{background:radial-gradient(240px 160px at 85% 0,rgba(__RGB__,.38),transparent 70%),#050505;box-shadow:0 20px 50px rgba(0,0,0,.7),0 0 40px rgba(__RGB__,.22)}
+.back{transform:rotateY(180deg);background:linear-gradient(150deg,#1d5238,#0d2a1c);border-color:#35d07f}
+.face small{font:700 10px 'Space Mono',monospace;letter-spacing:.25em;color:rgba(255,255,255,.6);margin-bottom:12px}
+.face p{margin:0;font:700 17px/1.45 'Manrope',sans-serif;max-height:170px;overflow:auto}
+.face em{position:absolute;bottom:14px;font:400 10px 'Space Mono',monospace;color:rgba(255,255,255,.45);font-style:normal}
+.ctl{display:flex;gap:8px;margin-top:14px}
+button{flex:1;border:1px solid #2a2a2a;background:#000;color:#fff;border-radius:14px;padding:13px 4px;font:800 12px 'Manrope',sans-serif;cursor:pointer}
+button.g{border-color:#35d07f;color:#d6ffe9}button.r{border-color:#ff3347;color:#ffd5d9}button:active{transform:scale(.95)}
+.prog{height:6px;border-radius:9px;background:#111;margin-top:12px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,__HEX__,#35d07f);transition:width .4s}
+</style></head><body>
+<div class="top"><span id="cnt"></span><span id="known"></span></div>
+<div class="scene"><div class="card" id="card"><div class="face front"><small>QUESTION</small><p id="q"></p><em>tap to flip</em></div><div class="face back"><small>ANSWER</small><p id="a"></p></div></div></div>
+<div class="ctl"><button id="prev">&#9664;</button><button class="r" id="again">&#8635; Again</button><button class="g" id="got">&#10003; Got it</button><button id="next">&#9654;</button></div>
+<div class="prog"><i id="bar"></i></div>
+<script>
+var D=__DATA__,i=0,known={};
+var card=document.getElementById('card');
+function show(){card.classList.remove('flip');
+document.getElementById('q').textContent=D[i].q;document.getElementById('a').textContent=D[i].a;
+document.getElementById('cnt').textContent='CARD '+(i+1)+' / '+D.length;
+var k=Object.keys(known).length;document.getElementById('known').textContent='KNOWN '+k+' / '+D.length;
+document.getElementById('bar').style.width=(k/D.length*100)+'%';}
+function go(d){i=(i+d+D.length)%D.length;show();}
+card.onclick=function(){card.classList.toggle('flip')};
+document.getElementById('prev').onclick=function(){go(-1)};
+document.getElementById('next').onclick=function(){go(1)};
+document.getElementById('got').onclick=function(){known[i]=1;go(1)};
+document.getElementById('again').onclick=function(){delete known[i];go(1)};
+show();
+</script></body></html>"""
+
+FOCUS_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+__FONTS__
+*{box-sizing:border-box}html,body{margin:0;background:transparent;font-family:'Manrope',sans-serif;color:#fff;text-align:center}
+.modes{display:flex;gap:8px;justify-content:center;margin:6px 0 10px}
+.modes button{border:1px solid #2a2a2a;background:#000;color:#cfd6cb;border-radius:99px;padding:8px 14px;font:800 11px 'Space Mono',monospace;cursor:pointer}
+.modes button.on{border-color:__HEX__;color:#fff;background:rgba(__RGB__,.22)}
+.ring{position:relative;width:230px;height:230px;margin:0 auto}
+.ring svg{transform:rotate(-90deg)}
+.ring .t{position:absolute;inset:0;display:grid;place-items:center;font:800 46px 'Unbounded',sans-serif}
+.ring .t small{display:block;font:700 10px 'Space Mono',monospace;letter-spacing:.3em;color:#9aa39c;margin-top:-34px}
+.run .ring{animation:breathe 3s ease-in-out infinite}
+@keyframes breathe{50%{filter:drop-shadow(0 0 22px __HEX__)}}
+.ctl{display:flex;gap:10px;margin:14px 0 4px}
+.ctl button{flex:1;border:1px solid #2a2a2a;background:#000;color:#fff;border-radius:16px;padding:14px;font:800 13px 'Manrope',sans-serif;cursor:pointer}
+.ctl button.go{background:__HEX__;border-color:__HEX__}
+</style></head><body><div id="root">
+<div class="modes"><button class="on" data-m="1500">FOCUS 25</button><button data-m="300">SHORT 5</button><button data-m="900">LONG 15</button></div>
+<div class="ring"><svg width="230" height="230"><circle cx="115" cy="115" r="100" stroke="#171717" stroke-width="12" fill="none"/><circle id="arc" cx="115" cy="115" r="100" stroke="__HEX__" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="628.3" stroke-dashoffset="0"/></svg><div class="t"><div><span id="tm">25:00</span><small id="lb">FOCUS</small></div></div></div>
+<div class="ctl"><button class="go" id="go">Start</button><button id="rs">Reset</button></div>
+</div><script>
+var C=628.3,total=1500,left=1500,tid=null,root=document.getElementById('root');
+function draw(){var m=Math.floor(left/60),s=left%60;document.getElementById('tm').textContent=(m<10?'0':'')+m+':'+(s<10?'0':'')+s;
+document.getElementById('arc').style.strokeDashoffset=C*(1-left/total);}
+function beep(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();setTimeout(function(){o.stop()},500);}catch(e){}}
+function stop(){clearInterval(tid);tid=null;root.classList.remove('run');document.getElementById('go').textContent='Start';}
+document.getElementById('go').onclick=function(){
+if(tid){stop();return;}
+if(left<=0){left=total;}
+root.classList.add('run');this.textContent='Pause';
+tid=setInterval(function(){left--;draw();if(left<=0){stop();document.getElementById('lb').textContent='DONE - CLAIM XP BELOW';beep();}},1000);};
+document.getElementById('rs').onclick=function(){stop();left=total;document.getElementById('lb').textContent='FOCUS';draw();};
+var bs=document.querySelectorAll('.modes button');
+for(var i=0;i<bs.length;i++){bs[i].onclick=function(){stop();for(var j=0;j<bs.length;j++)bs[j].classList.remove('on');this.classList.add('on');total=parseInt(this.getAttribute('data-m'));left=total;document.getElementById('lb').textContent=total==1500?'FOCUS':(total==300?'SHORT BREAK':'LONG BREAK');draw();}}
+draw();
+</script></body></html>"""
+
+TIMER_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+__FONTS__
+html,body{margin:0;background:transparent;font-family:'Space Mono',monospace;color:#fff}
+.w{display:flex;align-items:center;gap:12px;background:#000;border:1px solid #262626;border-radius:16px;padding:10px 14px}
+.t{font:800 20px 'Unbounded',sans-serif;min-width:78px}.b{flex:1;height:8px;border-radius:9px;background:#151515;overflow:hidden}.b i{display:block;height:100%;width:100%;background:linear-gradient(90deg,__HEX__,#ffb020)}
+</style></head><body><div class="w"><span class="t" id="t">--:--</span><div class="b"><i id="b"></i></div></div><script>
+var left=__SECS__,total=__TOTAL__;
+function d(){var m=Math.floor(left/60),s=left%60;document.getElementById('t').textContent=(m<10?'0':'')+m+':'+(s<10?'0':'')+s;document.getElementById('b').style.width=(left/total*100)+'%';}
+d();setInterval(function(){if(left>0){left--;d();}else{document.getElementById('t').textContent='TIME UP';}},1000);
+</script></body></html>"""
+
+TOOLS = [
+    {"id": "quiz", "cat": "Study", "icon": "🧪", "title": "Smart Quiz", "desc": "AI MCQs you answer here and get scored.", "tone": "b", "tag": "live", "view": "quiz"},
+    {"id": "flash", "cat": "Study", "icon": "🃏", "title": "Flip Cards", "desc": "3D flashcards. Tap to flip, track what you know.", "tone": "c", "tag": "live", "view": "flash"},
+    {"id": "notes", "cat": "Study", "icon": "📝", "title": "Exam Notes", "desc": "Headings, definitions and examples.", "tone": "g", "tag": "ai", "prompt": lambda x: f"Make exam notes on {x or 'Python'} with headings, definitions, examples, important points. Simple English."},
+    {"id": "mind", "cat": "Study", "icon": "🧠", "title": "Mind Map", "desc": "Full topic in a tree. See the big picture.", "tone": "p", "tag": "ai", "prompt": lambda x: f"Make mind map for {x or 'Gen AI'} in tree format with branches. Simple English."},
+    {"id": "teach", "cat": "Study", "icon": "👩‍🏫", "title": "Teach Me", "desc": "Friendly teacher, step by step.", "tone": "b", "tag": "ai", "prompt": lambda x: f"Teach me {x or 'Gen AI'} from zero in simple English with examples, step by step. Like a friendly teacher."},
+    {"id": "eli", "cat": "Study", "icon": "🧒", "title": "Explain Simply", "desc": "Explain like I am 10 years old.", "tone": "y", "tag": "ai", "prompt": lambda x: f"Explain {x or 'Gen AI'} like I am 10 years old. Use a real life example and a short story."},
+    {"id": "doubt", "cat": "Study", "icon": "🙋", "title": "Doubt Solver", "desc": "Stuck? Get a step by step solution.", "tone": "r", "tag": "ai", "prompt": lambda x: f"I have a doubt in {x or 'my subject'}. Ask me nothing, just explain the most common doubts students have in it and solve each step by step."},
+    {"id": "impq", "cat": "Study", "icon": "🎯", "title": "Important Qs", "desc": "Most likely exam questions with answers.", "tone": "g", "tag": "ai", "prompt": lambda x: f"Give 8 most important exam questions with short model answers on {x or 'Python'}. Simple English."},
+    {"id": "viva", "cat": "Study", "icon": "🗣️", "title": "Viva Practice", "desc": "Examiner style oral questions.", "tone": "c", "tag": "ai", "prompt": lambda x: f"Act as a strict but kind examiner. Ask me 6 viva questions on {x or 'Gen AI'} and give model answers at the end."},
+    {"id": "summary", "cat": "Summary", "icon": "⚡", "title": "Quick Summary", "desc": "10 simple points for fast revision.", "tone": "g", "tag": "ai", "prompt": lambda x: f"Make summary of {x or 'Gen AI'} in 10 simple points with headings. Simple English."},
+    {"id": "cheat", "cat": "Summary", "icon": "📌", "title": "Cheat Sheet", "desc": "Key formulas and points on one page.", "tone": "y", "tag": "ai", "prompt": lambda x: f"Make a one page cheat sheet for {x or 'Python'}: key formulas, rules, syntax and common mistakes."},
+    {"id": "code", "cat": "Summary", "icon": "💻", "title": "Code Explainer", "desc": "Line by line in simple English.", "tone": "b", "tag": "ai", "prompt": lambda x: f"Explain code concept {x or 'Python function'} in simple English line by line with example."},
+    {"id": "yt", "cat": "Summary", "icon": "▶️", "title": "YouTube Notes", "desc": "Link to summary, quiz and notes.", "tone": "r", "tag": "video", "view": "youtube"},
+    {"id": "interview", "cat": "Career", "icon": "🎤", "title": "Interview Qs", "desc": "10 Q and A for fresher jobs.", "tone": "y", "tag": "ai", "prompt": lambda x: f"Make 10 interview questions and answers on {x or 'Gen AI'} for fresher job. Simple English."},
+    {"id": "project", "cat": "Career", "icon": "🚀", "title": "Project Ideas", "desc": "5 portfolio projects with steps.", "tone": "p", "tag": "ai", "prompt": lambda x: f"Give 5 best project ideas on {x or 'Python'} for portfolio to get job. With steps and tools. Simple English."},
+    {"id": "resume", "cat": "Career", "icon": "📄", "title": "Resume Builder", "desc": "Fresher resume template.", "tone": "c", "tag": "ai", "prompt": lambda x: f"Make a professional resume template for {x or 'Gen AI Engineer'} fresher. Include Summary, Skills, Projects, Education, Contact. Simple English."},
+    {"id": "grammar", "cat": "Career", "icon": "✍️", "title": "Grammar Fixer", "desc": "Original, corrected and why.", "tone": "g", "tag": "ai", "prompt": lambda x: f"Fix grammar and make this sentence better in simple English: {x or 'My English sentence'}. Show original, corrected, and why."},
+    {"id": "essay", "cat": "Career", "icon": "📖", "title": "Essay Writer", "desc": "200 word essay, simple English.", "tone": "y", "tag": "ai", "prompt": lambda x: f"Write a simple 200 word essay on {x or 'My School'} in Simple English for school student."},
+    {"id": "career", "cat": "Career", "icon": "🧭", "title": "Career Guide", "desc": "Skills, jobs and a clear roadmap.", "tone": "r", "tag": "ai", "prompt": lambda x: f"I want to build career in {x or 'Gen AI'}. Give full career plan: what to learn, what jobs, salary, skills, roadmap. Simple English."},
+    {"id": "focus", "cat": "Focus", "icon": "⏱️", "title": "Focus Timer", "desc": "Pomodoro ring. Finish a session, earn XP.", "tone": "r", "tag": "live", "view": "focus"},
+    {"id": "planner", "cat": "Focus", "icon": "🗓️", "title": "Study Planner", "desc": "Pick days and hours, AI builds your plan.", "tone": "p", "tag": "ai", "view": "planner"},
+    {"id": "marks", "cat": "Marks", "icon": "📊", "title": "Mark Analyser", "desc": "Pie, bar, progress line and grade.", "tone": "y", "tag": "new", "view": "marks"},
+]
+TOOL_CATS = ["All", "Study", "Summary", "Career", "Focus", "Marks"]
+
+def tile_html(t):
+    return ("<div class='tile t-" + t["tone"] + "'><i class='tg'>" + t["tag"] + "</i><div class='ic'>" + t["icon"] + "</div><b>"
+            + _html.escape(t["title"]) + "</b><span>" + _html.escape(t["desc"]) + "</span></div>")
+
+def sources_html(msg):
+    srcs = msg.get("sources") or []
+    if not srcs:
+        return ""
+    pages = sorted({s["page"] for s in srcs if s.get("page")})
+    return ("<div><span class='src'>🔒 Grounded in " + str(len(srcs)) + " passages</span>"
+            + "".join("<span class='src'>📄 Page " + str(p) + "</span>" for p in pages) + "</div>")
+
+def show_sources(msg):
+    srcs = msg.get("sources") or []
+    if not srcs:
+        return
+    st.markdown(sources_html(msg), unsafe_allow_html=True)
+    with st.expander("See retrieved passages"):
+        for s in srcs:
+            st.markdown("<div class='favchip'><b>Page " + str(s.get("page", "?")) + "</b><br>" + _html.escape(s["text"]) + "...</div>", unsafe_allow_html=True)
+
 def show_chat():
     st.markdown("### Chat")
     st.caption("Your message on the right, the AI answer on the board.")
@@ -821,9 +1123,11 @@ def show_chat():
         st.markdown(card("No chat yet", "Ask a question above.<br>Try: Teach me Gen AI, or Teach me Python.", "g"), unsafe_allow_html=True)
         return
     chat = st.session_state.chat
-    for i in range(len(chat)-1, -1, -2):
+    notes_txt = "# NeuroDocs notes\n\n" + "\n\n".join(("**You:** " if m["role"] == "user" else "**AI:** ") + m["content"] for m in chat)
+    st.download_button("Download chat as notes (.md)", notes_txt.encode("utf-8"), file_name="neurodocs_notes.md", mime="text/markdown", key="marksbtn_notes", use_container_width=True)
+    for i in range(len(chat) - 1, -1, -2):
         ai_msg = chat[i] if chat[i]["role"] == "assistant" else None
-        user_msg = chat[i-1] if i-1 >= 0 and chat[i-1]["role"] == "user" else None
+        user_msg = chat[i - 1] if i - 1 >= 0 and chat[i - 1]["role"] == "user" else None
         if ai_msg is None and chat[i]["role"] == "user":
             st.markdown(f"<div class='chat-user'><div class='chat-label'>You</div>{fmt(chat[i]['content'])}</div>", unsafe_allow_html=True)
             st.markdown("<div class='chat-ai'><div class='chat-label'>NeuroDocs AI</div>Thinking...</div>", unsafe_allow_html=True)
@@ -831,8 +1135,21 @@ def show_chat():
         if user_msg:
             st.markdown(f"<div class='chat-user'><div class='chat-label'>You</div>{fmt(user_msg['content'])}</div>", unsafe_allow_html=True)
         if ai_msg:
-            if i == len(chat)-1:
-                st.markdown(f"<div class='latest-box'><div class='chat-label'>NeuroDocs AI - latest</div>{fmt(ai_msg['content'])}</div>", unsafe_allow_html=True)
+            if i == len(chat) - 1:
+                def latest_box(body):
+                    return "<div class='latest-box'><div class='chat-label'>NeuroDocs AI - latest</div>" + body + "</div>"
+                sig = hashlib.md5(ai_msg["content"].encode("utf-8")).hexdigest()
+                if st.session_state.get("typed_sig") != sig and len(ai_msg["content"]) < 3000:
+                    slot = st.empty()
+                    words = ai_msg["content"].split(" ")
+                    step = max(2, len(words) // 40)
+                    for k in range(step, len(words) + step, step):
+                        slot.markdown(latest_box(fmt(" ".join(words[:k]))), unsafe_allow_html=True)
+                        time.sleep(0.03)
+                    st.session_state.typed_sig = sig
+                else:
+                    st.markdown(latest_box(fmt(ai_msg["content"])), unsafe_allow_html=True)
+                show_sources(ai_msg)
                 act = seg_box(f"chat_act_{i}", ["Copy", "Favourite", "Listen"])
                 if act == "Copy":
                     st.toast("Long press on answer to copy.")
@@ -847,14 +1164,16 @@ def show_chat():
                             autoplay_audio(audio_bytes)
             else:
                 st.markdown(f"<div class='chat-ai'><div class='chat-label'>NeuroDocs AI</div>{fmt(ai_msg['content'])}</div>", unsafe_allow_html=True)
-
-# ---- theme (login = green, app = blue for LLM / red for RAG) ----
+                show_sources(ai_msg)
 is_rag = st.session_state.bot_mode != "LLM Bot"
 mode_key = "RAG" if is_rag else "LLM"
 if not st.session_state.user:
     inject_theme(LOGIN_ACC["hex"], LOGIN_ACC["rgb"])
 else:
     inject_theme(MODES[mode_key]["hex"], MODES[mode_key]["rgb"])
+    if st.session_state.shown_mode is not None and st.session_state.shown_mode != mode_key:
+        st.markdown(modefx_html(mode_key), unsafe_allow_html=True)
+    st.session_state.shown_mode = mode_key
 
 if st.session_state.pending_q and st.session_state.user:
     q_to_ask = st.session_state.pending_q
@@ -871,6 +1190,9 @@ if st.session_state.pending_q and st.session_state.user:
     st.session_state.current_page = "Chat"
     st.rerun()
 
+# ============================================================
+#  LOGIN  (student-pass scene + chalk form)
+# ============================================================
 if not st.session_state.user:
     show_html(LOGIN_HTML, 440)
     st.markdown("<div class='section-title' style='text-align:center;margin-top:20px'>Show your pass.</div><div class='section-sub' style='text-align:center'>Your personal AI study buddy. Sign in once and your study journey is saved.</div>", unsafe_allow_html=True)
@@ -943,14 +1265,16 @@ st.markdown(f"<div style='height:16px'></div><div class='focus'><div class='kick
 a_real = st.session_state.analytics
 show_html(LEVEL_HTML, 215, XP=a_real["xp"], XPC=min(a_real["xp"], 100), PCT=min(a_real["xp"], 100), Q=a_real["questions"], QZ=a_real["quizzes"], ST=a_real["streak"], LEVEL=level, HEX=M["hex"], RGB=M["rgb"])
 st.caption(f"XP Progress: {xp} / 100 - {xp_percent}% to next level")
+section("Badges", "Unlock them by learning.")
+st.markdown(badges_html(), unsafe_allow_html=True)
 
 st.session_state.quick_pick = seg_box("quick_pick", ["Learn", "Practice", "Plan"])
 if st.session_state.quick_pick == "Learn":
     st.markdown(card("Learn now", "Pick a trending question below in Chat and start.<br>Easy and fast.", "b"), unsafe_allow_html=True)
 if st.session_state.quick_pick == "Practice":
-    st.markdown(card("Practice now", "Go to Tools - Study - Start Quiz.<br>Test yourself daily.", "r"), unsafe_allow_html=True)
+    st.markdown(card("Practice now", "Open Tools and try Smart Quiz.<br>Get scored and earn XP.", "r"), unsafe_allow_html=True)
 if st.session_state.quick_pick == "Plan":
-    st.markdown(card("Plan now", "Go to Tools - Planner - Make My Study Plan.<br>Plan your week.", "g"), unsafe_allow_html=True)
+    st.markdown(card("Plan now", "Open Tools and try Study Planner.<br>Plan your week.", "g"), unsafe_allow_html=True)
 
 challenges = ["What is Python? Explain in 3 lines.", "What is Gen AI? Give 2 examples.", "What is RAG? Explain simply.", "What is LLM? Explain simply."]
 day_chal = challenges[a_real["questions"] % len(challenges)]
@@ -990,7 +1314,8 @@ with st.sidebar:
         style_opts = ["Simple Explain", "Story Mode", "Exam Mode", "Funny Mode"]
         st.session_state.mode = st.radio("Style", style_opts, index=style_opts.index(st.session_state.mode), key="sidebar_style_select")
         st.session_state.detail = st.radio("Detail Level", [1, 2, 3, 4, 5], index=st.session_state.detail - 1, key="sidebar_detail_slider", format_func=lambda d: {1: "1 Line", 2: "Short", 3: "Detail", 4: "Deep", 5: "Chapter"}[d])
-        st.session_state.lang = st.radio("Language", ["Simple English", "English"], index=0 if st.session_state.lang == "Simple English" else 1, key="sidebar_lang_select")
+        lang_opts = ["Simple English", "English", "Hindi", "Marathi"]
+        st.session_state.lang = st.radio("Language", lang_opts, index=lang_opts.index(st.session_state.lang) if st.session_state.lang in lang_opts else 0, key="sidebar_lang_select")
         temp_opts = [0.0, 0.3, 0.5, 0.7, 1.0]
         cur_t = min(temp_opts, key=lambda o: abs(o - st.session_state.temperature))
         st.session_state.temperature = st.radio("Creativity", temp_opts, index=temp_opts.index(cur_t), key="sidebar_temp_slider", format_func=lambda o: {0.0: "Exact", 0.3: "Calm", 0.5: "Balanced", 0.7: "Creative", 1.0: "Wild"}[o])
@@ -1065,7 +1390,6 @@ if target_page != st.session_state.current_page:
         st.session_state.current_page = target_page
         st.rerun()
 st.markdown(f"<div class='tip-box'><span>You are on <b>{st.session_state.current_page}</b></span><span>Bot <b>{st.session_state.bot_mode}</b></span></div>", unsafe_allow_html=True)
-
 if st.session_state.current_page == "Chat":
     banner("voice", "Chat", "Ask anything", "Type or speak. The answer lands on the board.")
     section("Trending questions", "Tap one, then press Ask.")
@@ -1155,85 +1479,179 @@ if st.session_state.current_page == "Chat":
 #  PAGE: TOOLS
 # ============================================================
 if st.session_state.current_page == "Tools":
-    banner("gears", "Tools", "Your toolbox", "Pick a topic, then press any tool.")
+    banner("gears", "Tools", "Your toolbox", "Pick a topic, then tap any tool.")
     with panel("topic"):
-        topic = st.text_input("Write Topic - e.g. Python, Gen AI, LLM", placeholder="Type Python...", key="tool_topic_input_main", value=st.session_state.tool_topic)
+        topic = st.text_input("Topic - e.g. Python, Gen AI, LLM", placeholder="Type Python...", key="tool_topic_input_main", value=st.session_state.tool_topic)
     st.session_state.tool_topic = topic
+    tp = topic.strip()
+    tview = st.session_state.tool_view
 
-    section("Marks tools", "Track your exam marks with charts.")
-    st.markdown(card("Student Mark Analyser", "Pie chart, bar chart, grade and progress.<br>Find your weak subjects fast.", "p", "tool"), unsafe_allow_html=True)
-    if st.button("Open Mark Analyser", key="marksbtn_open"):
-        st.session_state.current_page = "Marks"
-        st.session_state.nav_sel = "Marks"
-        st.rerun()
+    if tview is not None:
+        if st.button("< Back to all tools", key="marksbtn_back"):
+            st.session_state.tool_view = None
+            st.rerun()
 
-    section("Study tools", "Learn, test and remember.")
-    st.markdown(card("Make Quiz", "5 MCQs with options and answers.<br>Test yourself.", "b", "tool"), unsafe_allow_html=True)
-    if st.button("Start Quiz", key="space1_quiz"):
-        set_pending(f"Make 5 MCQs on {topic.strip() if topic.strip() else 'Gen AI'}. Each with 4 options A,B,C,D and correct answer at end. Simple English.")
-    st.markdown(card("Make Notes", "Exam notes with definitions and examples.<br>Easy to revise.", "b", "tool"), unsafe_allow_html=True)
-    if st.button("Make Notes", key="space1_notes"):
-        set_pending(f"Make exam notes on {topic.strip() if topic.strip() else 'Python'} with headings, definitions, examples, important points. Simple English.")
-    st.markdown(card("Flashcards", "8 flashcards in Q and A format.<br>Easy to remember.", "b", "tool"), unsafe_allow_html=True)
-    if st.button("Make Flashcards", key="space1_flash"):
-        set_pending(f"Make 8 flashcards on {topic.strip() if topic.strip() else 'Python'}. Format: Q: ... A: ... Simple English.")
-    st.markdown(card("Mind Map", "Full topic in tree format.<br>See the full picture.", "b", "tool"), unsafe_allow_html=True)
-    if st.button("Make Mind Map", key="space1_mind"):
-        set_pending(f"Make mind map for {topic.strip() if topic.strip() else 'Gen AI'} in tree format with branches. Simple English.")
-    st.markdown(card("Teach Me", "Like a friendly teacher, step by step.<br>Very simple.", "b", "tool"), unsafe_allow_html=True)
-    if st.button("Teach Me This Topic", key="space1_teach"):
-        set_pending(f"Teach me {topic.strip() if topic.strip() else 'Gen AI'} from zero in simple English with examples, step by step. Like a friendly teacher.")
-    st.markdown(card("Mock Test", "5 MCQs with timer.<br>Real exam feeling.", "b", "tool"), unsafe_allow_html=True)
-    if st.button("Start Mock Test", key="space1_mock"):
-        set_pending(f"Make a mock test of 5 MCQs on {topic.strip() if topic.strip() else 'Gen AI'} with timer 5 minutes. Give questions, options, and answers at end. Simple English.")
+    # ---------------- HUB ----------------
+    if tview is None:
+        st.markdown(TOOLBTN_CSS, unsafe_allow_html=True)
+        tq = st.text_input("Search tools", placeholder="Search tools... quiz, notes, resume", key="tool_search", label_visibility="collapsed")
+        tcat = st.radio("Category", TOOL_CATS, horizontal=True, key="tool_cat", label_visibility="collapsed")
+        items = [t for t in TOOLS if (tcat == "All" or t["cat"] == tcat) and (not tq.strip() or tq.lower().strip() in (t["title"] + " " + t["desc"] + " " + t["cat"]).lower())]
+        st.caption(str(len(items)) + " tools")
+        if not items:
+            note("info", "No tool found. Try another word.")
+        try:
+            grid = st.container(key="toolgrid")
+        except TypeError:
+            grid = st.container()
+        with grid:
+            for r in range(0, len(items), 2):
+                cols = st.columns(2, gap="small")
+                for col, t in zip(cols, items[r:r + 2]):
+                    with col:
+                        st.markdown(tile_html(t), unsafe_allow_html=True)
+                        if st.button("Open" if t.get("view") else "Run", key="tgb_" + t["tone"] + "_" + t["id"], use_container_width=True):
+                            if t.get("view") == "marks":
+                                st.session_state.current_page = "Marks"
+                                st.session_state.nav_sel = "Marks"
+                                st.rerun()
+                            elif t.get("view"):
+                                st.session_state.tool_view = t["view"]
+                                st.rerun()
+                            else:
+                                set_pending(t["prompt"](tp))
 
-    section("Summary tools", "Short, clear and fast.")
-    st.markdown(card("Make Summary", "10 simple points with headings.<br>Quick revision.", "g", "tool"), unsafe_allow_html=True)
-    if st.button("Make Summary", key="space2_summary"):
-        set_pending(f"Make summary of {topic.strip() if topic.strip() else 'Gen AI'} in 10 simple points with headings. Simple English.")
-    st.markdown(card("Code Explainer", "Line by line code in simple English.<br>Easy to understand.", "g", "tool"), unsafe_allow_html=True)
-    if st.button("Explain Code", key="space2_code"):
-        set_pending(f"Explain code concept {topic.strip() if topic.strip() else 'Python function'} in simple English line by line with example.")
-
-    section("YouTube tools", "Paste a link, get summary + quiz + notes.")
-    yt_link = st.text_input("Paste YouTube Link for Summary", placeholder="https://youtube.com/watch?v=...", key="yt_link_input_main")
-    st.markdown(card("YouTube Video", "Summary + Quiz + Notes in one.<br>Watch less, learn more.", "r", "tool"), unsafe_allow_html=True)
-    if st.button("YouTube Summary + Quiz + Notes", key="space2_yt"):
-        if not yt_link.strip():
-            note("warn", "Paste a YouTube link first!")
+    # ---------------- SMART QUIZ ----------------
+    if tview == "quiz":
+        section("Smart Quiz", "Answer here. Get scored. Earn XP.")
+        qz = st.session_state.quiz
+        if not qz:
+            with panel("planner"):
+                q_n = st.radio("Questions", [5, 10], horizontal=True, key="qz_n")
+                q_d = st.radio("Difficulty", ["Easy", "Medium", "Hard"], index=1, horizontal=True, key="qz_d")
+                if st.button("Generate quiz", key="qz_gen", type="primary", use_container_width=True):
+                    t_use = tp or "Gen AI"
+                    with thinking("Writing your quiz", "Making " + str(q_n) + " " + q_d.lower() + " questions"):
+                        data, raw = llm_json(
+                            f'Create {q_n} {q_d} multiple choice questions on "{t_use}" for a student. '
+                            'Return ONLY a JSON array and nothing else. Each item must look like '
+                            '{"q":"question text","options":["option 1","option 2","option 3","option 4"],"answer":0,"explain":"one short line why"} '
+                            'where answer is the index 0 to 3 of the correct option. Do not put A) B) labels in options.')
+                    qs = valid_quiz(data)
+                    if len(qs) < 2:
+                        note("err", "Could not make the quiz. " + (raw[:140] if raw and raw.startswith(("API", "Model", "Error")) else "Please try again."))
+                    else:
+                        st.session_state.quiz = {"id": int(time.time()), "topic": t_use, "qs": qs, "done": False, "start": time.time(), "chosen": [], "limit": 60 * len(qs)}
+                        st.rerun()
         else:
-            set_pending(f"Summarize this YouTube video: {yt_link}. Give 10 points summary, 5 MCQs and short notes. Simple English.")
+            qs = qz["qs"]
+            if not qz["done"]:
+                left = max(0, int(qz["limit"] - (time.time() - qz["start"])))
+                show_html(TIMER_HTML, 66, HEX=MODES[mode_key]["hex"], SECS=left, TOTAL=qz["limit"])
+                st.caption("Topic: " + qz["topic"] + "  |  " + str(len(qs)) + " questions")
+                try:
+                    box = st.container(key="quizbox")
+                except TypeError:
+                    box = st.container()
+                with box:
+                    for i, q in enumerate(qs):
+                        st.markdown("<div class='qcard' style='--k:" + PALETTE[i % len(PALETTE)] + "'><small>QUESTION " + str(i + 1) + "</small><b>" + _html.escape(q["q"]) + "</b></div>", unsafe_allow_html=True)
+                        st.radio("Q" + str(i + 1), q["options"], index=None, key="qz_" + str(qz["id"]) + "_" + str(i), label_visibility="collapsed")
+                if st.button("Submit answers", key="qz_submit", type="primary", use_container_width=True):
+                    chosen = []
+                    for i, q in enumerate(qs):
+                        v = st.session_state.get("qz_" + str(qz["id"]) + "_" + str(i))
+                        chosen.append(q["options"].index(v) if v in q["options"] else None)
+                    score = sum(1 for i, q in enumerate(qs) if chosen[i] == q["answer"])
+                    qz["chosen"], qz["done"], qz["score"], qz["secs"] = chosen, True, score, int(time.time() - qz["start"])
+                    st.session_state.analytics["quizzes"] += 1
+                    st.session_state.analytics["xp"] += score * 3 + (10 if score == len(qs) else 0)
+                    st.rerun()
+            else:
+                score, total = qz["score"], len(qs)
+                pct = round(score / total * 100)
+                col = "#35d07f" if pct >= 80 else ("#ffb020" if pct >= 50 else "#ff3347")
+                msg = "Perfect! Bonus XP earned." if pct == 100 else ("Great work. Keep it up." if pct >= 80 else ("Good try. Review the mistakes below." if pct >= 50 else "Do not worry. Read the answers and try again."))
+                st.markdown("<div class='scorebox'>" + score_ring(pct, col) + "<div><b>" + str(score) + " / " + str(total) + " correct</b><span>" + msg + "<br>Time: " + str(qz["secs"] // 60) + "m " + str(qz["secs"] % 60) + "s  |  +" + str(score * 3 + (10 if pct == 100 else 0)) + " XP</span></div></div>", unsafe_allow_html=True)
+                wrong = []
+                for i, q in enumerate(qs):
+                    ch = qz["chosen"][i]
+                    ok = ch == q["answer"]
+                    if not ok:
+                        wrong.append(q["q"] + " (correct: " + q["options"][q["answer"]] + ")")
+                    yours = "No answer" if ch is None else q["options"][ch]
+                    st.markdown("<div class='qcard' style='--k:" + ("#35d07f" if ok else "#ff3347") + "'><small>" + ("CORRECT" if ok else "WRONG") + " - Q" + str(i + 1) + "</small><b>" + _html.escape(q["q"]) + "</b><div class='yr'>Your answer: " + _html.escape(yours) + "</div><div class='yr'>Correct answer: <b style='display:inline;color:#35d07f'>" + _html.escape(q["options"][q["answer"]]) + "</b></div>"
+                                + ("<div class='ex'>" + _html.escape(q["explain"]) + "</div>" if q["explain"] else "") + "</div>", unsafe_allow_html=True)
+                cA, cB = st.columns(2, gap="small")
+                with cA:
+                    if st.button("New quiz", key="marksbtn_newquiz", use_container_width=True):
+                        st.session_state.quiz = None
+                        st.rerun()
+                with cB:
+                    if wrong and st.button("Explain mistakes", key="marksbtn_explain", use_container_width=True):
+                        set_pending("I answered these quiz questions wrong on " + qz["topic"] + ": " + " | ".join(wrong) + ". Explain each correct answer in simple English with a small example.")
 
-    section("Career tools", "Learn and get the job.")
-    st.markdown(card("Interview Questions", "10 Q and A for fresher job.<br>Be ready for the interview.", "y", "tool"), unsafe_allow_html=True)
-    if st.button("Interview Questions", key="space3_interview"):
-        set_pending(f"Make 10 interview questions and answers on {topic.strip() if topic.strip() else 'Gen AI'} for fresher job. Simple English.")
-    st.markdown(card("Project Ideas", "5 portfolio projects to get a job.<br>Show your skills.", "y", "tool"), unsafe_allow_html=True)
-    if st.button("Project Ideas", key="space3_project"):
-        set_pending(f"Give 5 best project ideas on {topic.strip() if topic.strip() else 'Python'} for portfolio to get job. With steps and tools. Simple English.")
-    st.markdown(card("Resume Builder", "Professional resume template.<br>Get shortlisted.", "y", "tool"), unsafe_allow_html=True)
-    if st.button("Resume Builder", key="space3_resume"):
-        set_pending(f"Make a professional resume template for {topic.strip() if topic.strip() else 'Gen AI Engineer'} fresher. Include Summary, Skills, Projects, Education, Contact. Simple English.")
-    st.markdown(card("Grammar Fixer", "Original, corrected and why.<br>Improve your English.", "y", "tool"), unsafe_allow_html=True)
-    if st.button("Grammar Fixer", key="space3_grammar"):
-        set_pending(f"Fix grammar and make this sentence better in simple English: {topic.strip() if topic.strip() else 'My English sentence'}. Show original, corrected, and why.")
-    st.markdown(card("Essay Writer", "200 word simple essay.<br>For school and college.", "y", "tool"), unsafe_allow_html=True)
-    if st.button("Essay Writer", key="space3_essay"):
-        set_pending(f"Write a simple 200 word essay on {topic.strip() if topic.strip() else 'My School'} in Simple English for school student.")
-    st.markdown(card("Career Counselor", "Full career plan with skills and jobs.<br>Clear roadmap.", "y", "tool"), unsafe_allow_html=True)
-    if st.button("Career Counselor", key="space3_career"):
-        set_pending(f"I want to build career in {topic.strip() if topic.strip() else 'Gen AI'}. Give full career plan: what to learn, what jobs, salary, skills, roadmap. Simple English.")
+    # ---------------- FLIP CARDS ----------------
+    if tview == "flash":
+        section("Flip Cards", "Tap a card to flip it.")
+        cards = st.session_state.cards
+        if not cards:
+            with panel("planner"):
+                f_n = st.radio("Cards", [6, 8, 12], index=1, horizontal=True, key="fc_n")
+                if st.button("Make flip cards", key="fc_gen", type="primary", use_container_width=True):
+                    t_use = tp or "Python"
+                    with thinking("Making your cards", "Short question and answer pairs"):
+                        data, raw = llm_json(
+                            f'Create {f_n} flashcards on "{t_use}" for a student. Return ONLY a JSON array and nothing else. '
+                            'Each item looks like {"q":"short question","a":"short clear answer under 25 words"}.')
+                    cs = valid_cards(data)
+                    if len(cs) < 2:
+                        note("err", "Could not make cards. Please try again.")
+                    else:
+                        st.session_state.cards = {"topic": t_use, "cards": cs}
+                        st.rerun()
+        else:
+            st.caption("Topic: " + cards["topic"])
+            data_js = json.dumps(cards["cards"]).replace("</", "<\\/")
+            show_html(FLASH_HTML, 430, DATA=data_js, HEX=MODES[mode_key]["hex"], RGB=MODES[mode_key]["rgb"])
+            if st.button("Make new cards", key="marksbtn_newcards", use_container_width=True):
+                st.session_state.cards = None
+                st.rerun()
 
-    section("Study planner", "Select days and hours, AI builds your plan.")
-    with panel("planner"):
-        day_opts = [3, 7, 14, 30]
-        hour_opts = [1, 2, 3, 4]
-        st.session_state.planner_days = st.radio("How Many Days?", day_opts, index=day_opts.index(st.session_state.planner_days) if st.session_state.planner_days in day_opts else 1, key="planner_days_select", format_func=lambda d: str(d) + " days")
-        st.session_state.planner_hours = st.radio("Hours Per Day?", hour_opts, index=hour_opts.index(st.session_state.planner_hours) if st.session_state.planner_hours in hour_opts else 1, key="planner_hours_select", format_func=lambda h: str(h) + " hr")
-        planner_goal = st.text_input("Planner Goal - e.g. Learn Python, Exam, Gen AI Job", placeholder="Write your goal...", key="planner_goal_input")
-        if st.button("Make My Study Plan", key="space4_planner_btn", type="primary", use_container_width=True):
-            g = planner_goal.strip() if planner_goal.strip() else (topic.strip() if topic.strip() else "Gen AI Engineer")
-            set_pending(f"Make {st.session_state.planner_days}-day study plan for {g}. I can study {st.session_state.planner_hours} hours per day. Give daily tasks, revision, test, and motivation. Simple English. Goal: {st.session_state.goal}")
+    # ---------------- FOCUS TIMER ----------------
+    if tview == "focus":
+        section("Focus Timer", "25 minutes of deep work. Then claim your XP.")
+        show_html(FOCUS_HTML, 400, HEX=MODES[mode_key]["hex"], RGB=MODES[mode_key]["rgb"])
+        st.caption("Sessions finished: " + str(st.session_state.focus_sessions))
+        if st.button("I finished a session: claim +10 XP", key="marksbtn_claim", use_container_width=True):
+            st.session_state.focus_sessions += 1
+            st.session_state.analytics["xp"] += 10
+            st.rerun()
+
+    # ---------------- PLANNER ----------------
+    if tview == "planner":
+        section("Study planner", "Select days and hours, AI builds your plan.")
+        with panel("planner"):
+            day_opts = [3, 7, 14, 30]
+            hour_opts = [1, 2, 3, 4]
+            st.session_state.planner_days = st.radio("How many days?", day_opts, index=day_opts.index(st.session_state.planner_days) if st.session_state.planner_days in day_opts else 1, key="pl_days", horizontal=True)
+            st.session_state.planner_hours = st.radio("Hours per day?", hour_opts, index=hour_opts.index(st.session_state.planner_hours) if st.session_state.planner_hours in hour_opts else 1, key="pl_hours", horizontal=True)
+            planner_goal = st.text_input("Goal - e.g. Learn Python, Exam, Gen AI Job", placeholder="Write your goal...", key="planner_goal_input")
+            if st.button("Make my study plan", key="space4_planner_btn", type="primary", use_container_width=True):
+                g = planner_goal.strip() or tp or "Gen AI Engineer"
+                set_pending(f"Make {st.session_state.planner_days}-day study plan for {g}. I can study {st.session_state.planner_hours} hours per day. Give daily tasks, revision, test, and motivation. Simple English.")
+
+    # ---------------- YOUTUBE ----------------
+    if tview == "youtube":
+        section("YouTube notes", "Paste a link, get summary + quiz + notes.")
+        with panel("planner"):
+            yt_link = st.text_input("YouTube link", placeholder="https://youtube.com/watch?v=...", key="yt_link_input_main")
+            if st.button("Summary + Quiz + Notes", key="space2_yt", type="primary", use_container_width=True):
+                if not yt_link.strip():
+                    note("warn", "Paste a YouTube link first!")
+                else:
+                    set_pending(f"Summarize this YouTube video: {yt_link}. Give 10 points summary, 5 MCQs and short notes. Simple English.")
+
 if st.session_state.current_page == "PDF Chat":
     banner("scan", "PDF chat", "Read my PDF", "RAG bot is on. Answers come only from your file.")
     st.markdown(f"<div class='tip-box'><span>Current document <b>{_html.escape(str(st.session_state.doc_name))}</b></span></div>", unsafe_allow_html=True)
@@ -1275,18 +1693,29 @@ if st.session_state.current_page == "PDF Chat":
             elif st.session_state.vectorstore is None and st.session_state.doc_name == "No Document":
                 note("warn", "Please upload a PDF first!")
             else:
-                context = ""
+                slot = st.empty()
+                slot.markdown(pipe_html(1), unsafe_allow_html=True)
+                time.sleep(0.35)
+slot.markdown(pipe_html(2), unsafe_allow_html=True)
+                context, sources = "", []
                 try:
                     if st.session_state.vectorstore is not None:
-                        docs = st.session_state.vectorstore.similarity_search(rag_q, k=3)
+                        docs = st.session_state.vectorstore.similarity_search(rag_q, k=4)
                         context = "\n".join([d.page_content[:1500] for d in docs])
+                        for d in docs:
+                            pg = d.metadata.get("page") if isinstance(getattr(d, "metadata", None), dict) else None
+                            sources.append({"page": (pg + 1) if isinstance(pg, int) else None, "text": d.page_content[:260].replace("\n", " ")})
                 except Exception:
-                    context = ""
+                    context, sources = "", []
+                time.sleep(0.3)
+                slot.markdown(pipe_html(3), unsafe_allow_html=True)
                 st.session_state.pending_q = ""
                 st.session_state.chat.append({"role": "user", "content": f"[PDF] {rag_q}"})
-                with thinking("Searching your PDF", "Finding the best pages"):
-                    ans = ask_ai(rag_q, bot_mode="RAG Bot", context=context)
-                st.session_state.chat.append({"role": "assistant", "content": ans})
+                ans = ask_ai(rag_q, bot_mode="RAG Bot", context=context)
+                slot.markdown(pipe_html(4), unsafe_allow_html=True)
+                time.sleep(0.4)
+                slot.empty()
+                st.session_state.chat.append({"role": "assistant", "content": ans, "sources": sources})
                 st.session_state.last_answer = ans
                 st.session_state.analytics["questions"] += 1
                 st.session_state.analytics["xp"] += 5
@@ -1301,6 +1730,10 @@ if st.session_state.current_page == "PDF Chat":
     show_chat()
     if st.button("Go Back to Chat (LLM)", key="pdf_back_chat_btn"):
         switch_to_llm()
+
+# ============================================================
+#  PAGE: MARKS  -  student mark analyser
+# ============================================================
 PALETTE = ["#3d7bff", "#35d07f", "#ffb020", "#ff3347", "#a96bff", "#22d3ee", "#ff7ac6", "#c6f432", "#ff8a3d", "#7dd3fc"]
 
 def grade_of(pct, pass_pct):
@@ -1389,16 +1822,6 @@ def bar_chart(df, pass_pct):
     labels = bars.mark_text(dy=-8, fontSize=12, fontWeight="bold").encode(text=alt.Text("Percent:Q", format=".0f"), color=alt.value("#ffffff"))
     rule = alt.Chart(pd.DataFrame({"y": [pass_pct]})).mark_rule(color="#ffb020", strokeDash=[6, 4], size=2).encode(y="y:Q")
     return style_chart(bars + labels + rule, 330)
-
-def trend_chart(hist):
-    d = pd.DataFrame([{"Exam": h["exam"], "Percent": h["pct"], "Grade": h["grade"]} for h in hist])
-    line = alt.Chart(d).mark_line(point=alt.OverlayMarkDef(size=110, filled=True), strokeWidth=3, color="#ffb020").encode(
-        x=alt.X("Exam:N", sort=None, axis=alt.Axis(labelAngle=-20, title=None)),
-        y=alt.Y("Percent:Q", scale=alt.Scale(domain=[0, 100])),
-        tooltip=["Exam", "Percent", "Grade"])
-    labels = line.mark_text(dy=-16, fontSize=12, fontWeight="bold").encode(text=alt.Text("Percent:Q", format=".0f"), color=alt.value("#ffffff"))
-    return style_chart(line + labels, 300)
-
 def save_exam(entry):
     hist = [h for h in st.session_state.exam_history if h["exam"] != entry["exam"]]
     hist.append(entry)
@@ -1490,7 +1913,6 @@ if st.session_state.current_page == "Marks":
         if st.button("Clear saved exams", key="marksbtn_clear"):
             st.session_state.exam_history = []
             st.rerun()
-
 if st.session_state.current_page == "Videos":
     banner("film", "Videos", "Learn on screen", "Load a video, then get a summary or a quiz in Chat.")
     videos = [
