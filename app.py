@@ -1706,7 +1706,7 @@ slot.markdown(pipe_html(2), unsafe_allow_html=True)
                             pg = d.metadata.get("page") if isinstance(getattr(d, "metadata", None), dict) else None
                             sources.append({"page": (pg + 1) if isinstance(pg, int) else None, "text": d.page_content[:260].replace("\n", " ")})
                 except Exception:
-                    context, sources = "", []
+                                 context, sources = "", []
                 time.sleep(0.3)
                 slot.markdown(pipe_html(3), unsafe_allow_html=True)
                 st.session_state.pending_q = ""
