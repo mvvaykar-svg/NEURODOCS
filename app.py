@@ -1,6 +1,8 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import time, os, requests, base64, re, sqlite3, hashlib, html as _html
+import time, os, requests, base64, re, sqlite3, hashlib, tempfile, math, html as _html
+import pandas as pd
+import altair as alt
 from contextlib import contextmanager
 from io import BytesIO
 from src.brain import build_brain_from_docs, load_saved_brain
@@ -13,7 +15,10 @@ st.set_page_config(page_title="NeuroDocs AI", page_icon="🧠", layout="wide")
 # ============================================================
 #  BACKEND (unchanged)
 # ============================================================
-SECRET_KEY = st.secrets.get("GROQ_API_KEY", "") if hasattr(st, "secrets") else ""
+try:
+    SECRET_KEY = st.secrets.get("GROQ_API_KEY", "")
+except Exception:
+    SECRET_KEY = ""
 if "manual_key" not in st.session_state:
     st.session_state.manual_key = ""
 GROQ_KEY = st.session_state.manual_key.strip() if st.session_state.manual_key.strip() else SECRET_KEY
@@ -53,7 +58,7 @@ def transcribe_voice(audio_bytes, groq_key):
         if r.status_code == 200:
             return r.json().get("text", "")
         return ""
-    except:
+    except Exception:
         return ""
 
 def call_groq_llm(prompt, groq_key, model_name="openai/gpt-oss-120b", temperature=0.7):
@@ -85,18 +90,13 @@ def speak_text_fast(text, lang_code="en"):
         tts.write_to_fp(buf)
         buf.seek(0)
         return buf.read()
-    except:
+    except Exception:
         return None
 
 def autoplay_audio(audio_bytes):
     b64 = base64.b64encode(audio_bytes).decode()
     st.markdown("<audio autoplay='true'><source src='data:audio/mp3;base64," + b64 + "' type='audio/mp3'></audio>", unsafe_allow_html=True)
 
-# ============================================================
-#  THEME  -  black frame, green chalkboard, chalk white
-#  accent colour switches with the bot:  LLM = blue,  RAG = red
-#  (no blank lines inside this string, or Streamlit breaks it)
-# ============================================================
 THEME_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&family=Caveat+Brush&family=JetBrains+Mono:wght@500&display=swap');
@@ -270,6 +270,56 @@ div[class*="st-key-panel_"]{background:linear-gradient(160deg,rgba(29,82,56,.40)
 </style>
 """
 
+EXTRA_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Space+Mono:wght@400;700&display=swap');
+/* ---------- tools: black base, many accent colours ---------- */
+.tool,.card{--acr:243,245,238;}
+.t-r{--ac:#ff3347;--acr:255,51,71;} .t-b{--ac:#3d7bff;--acr:61,123,255;} .t-g{--ac:#35d07f;--acr:53,208,127;} .t-y{--ac:#ffb020;--acr:255,176,32;} .t-p{--ac:#a96bff;--acr:169,107,255;}
+.tool{background:linear-gradient(115deg,rgba(var(--acr),.16),#000 58%) !important;border:1px solid rgba(var(--acr),.38) !important;}
+.tool b{font-family:'Syne',sans-serif !important;letter-spacing:0 !important;}
+div[class*="st-key-panel_topic"],div[class*="st-key-panel_planner"],div[class*="st-key-panel_marks"]{background:#000 !important;border:1px solid #2a2a2a !important;}
+div[class*="st-key-panel_topic"]{border-top:3px solid #3d7bff !important;}
+div[class*="st-key-panel_planner"]{border-top:3px solid #a96bff !important;}
+div[class*="st-key-panel_marks"]{border-top:3px solid #ffb020 !important;}
+div[class*="st-key-space1_"] button{background:#000 !important;border:1px solid #3d7bff !important;color:#dbe7ff !important;}
+div[class*="st-key-space1_"] button:hover{background:#3d7bff !important;color:#fff !important;}
+div[class*="st-key-space2_"] button{background:#000 !important;border:1px solid #35d07f !important;color:#d6ffe9 !important;}
+div[class*="st-key-space2_"] button:hover{background:#35d07f !important;color:#000 !important;}
+div.st-key-space2_yt button{border-color:#ff3347 !important;color:#ffd5d9 !important;}
+div.st-key-space2_yt button:hover{background:#ff3347 !important;color:#fff !important;}
+div[class*="st-key-space3_"] button{background:#000 !important;border:1px solid #ffb020 !important;color:#ffefcf !important;}
+div[class*="st-key-space3_"] button:hover{background:#ffb020 !important;color:#000 !important;}
+div[class*="st-key-marksbtn_"] button{background:#000 !important;border:1px solid #a96bff !important;color:#eadcff !important;border-radius:16px !important;min-height:50px !important;font-weight:700 !important;}
+div[class*="st-key-marksbtn_"] button:hover{background:#a96bff !important;color:#fff !important;}
+div.st-key-marksbtn_plan button{background:#a96bff !important;color:#fff !important;box-shadow:0 10px 28px rgba(169,107,255,.4) !important;}
+/* ---------- WhatsApp style composer: pill input + round mic on the right ---------- */
+.st-key-composer_row div[data-testid="stHorizontalBlock"]{background:transparent !important;border:0 !important;box-shadow:none !important;padding:0 !important;margin:0 0 10px !important;gap:10px !important;align-items:center !important;}
+.st-key-composer_row div[data-testid="stColumn"]:first-child,.st-key-composer_row div[data-testid="column"]:first-child{flex:1 1 auto !important;}
+.st-key-composer_row div[data-testid="stColumn"]:last-child,.st-key-composer_row div[data-testid="column"]:last-child{flex:0 0 52px !important;width:52px !important;min-width:52px !important;}
+.st-key-composer_row div[data-baseweb="input"],.st-key-composer_row div[data-baseweb="base-input"]{border-radius:999px !important;min-height:52px !important;}
+.st-key-composer_row .stTextInput input{padding:14px 20px !important;}
+.st-key-composer_row [data-testid="stPopover"] button{width:52px !important;height:52px !important;min-height:52px !important;padding:0 !important;border-radius:50% !important;background:var(--acc) !important;border:0 !important;font-size:21px !important;box-shadow:0 8px 24px rgba(var(--acc-rgb),.45) !important;justify-content:center !important;}
+.st-key-composer_row [data-testid="stPopover"] button svg{display:none !important;}
+[data-testid="stPopoverBody"]{background:#050806 !important;border:1px solid #26352d !important;border-radius:20px !important;}
+/* ---------- 5 tab dock ---------- */
+div[data-testid="stHorizontalBlock"]:has(.st-key-nav_sel_btn_Chat) .stButton>button{font-size:10.5px !important;padding:0 !important;}
+.st-key-nav_sel_btn_Marks button::before{-webkit-mask-image:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7z'/></svg>");mask-image:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7z'/></svg>");}
+/* ---------- mark analyser ---------- */
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 14px;}
+.kpi{position:relative;overflow:hidden;background:#000;border:1px solid #262626;border-radius:20px;padding:14px 16px 13px 20px;}
+.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--k);box-shadow:0 0 16px var(--k);}
+.kpi small{display:block;font:700 10px 'Space Mono',monospace;letter-spacing:.1em;color:#8a928c;text-transform:uppercase;}
+.kpi b{display:block;font:800 26px/1.15 'Syne',sans-serif;color:#fff;margin-top:5px;}
+.kpi em{font-style:normal;font-size:12px;font-weight:700;color:var(--k);}
+.ins{background:#000;border:1px solid #262626;border-left:4px solid var(--k);border-radius:14px;padding:10px 14px;margin-bottom:8px;color:#cfd6cb;font-size:13.5px;line-height:1.55;}
+.ins b{color:#fff;}
+.mtable{width:100%;border-collapse:collapse;margin:6px 0 12px;font-size:13px;}
+.mtable th{font:700 10px 'Space Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:#8a928c;text-align:left;padding:8px 6px;border-bottom:1px solid #262626;}
+.mtable td{color:#e6ece4;padding:9px 6px;border-bottom:1px solid #151515;}
+.mtable td.g{font-weight:800;}
+</style>
+"""
 MODES = {
     "LLM": {"hex": "#3d7bff", "rgb": "61,123,255", "chalk": "#a9c3ff", "label": "LLM Bot", "tag": "Answers from the model's own knowledge.", "name": "LLM"},
     "RAG": {"hex": "#ff3347", "rgb": "255,51,71", "chalk": "#ffadb5", "label": "RAG Bot", "tag": "Answers only from your PDF. Upload one to start.", "name": "RAG"},
@@ -278,9 +328,10 @@ LOGIN_ACC = {"hex": "#35d07f", "rgb": "53,208,127"}
 
 def inject_theme(hex_c, rgb):
     st.markdown(THEME_CSS, unsafe_allow_html=True)
+    st.markdown(EXTRA_CSS, unsafe_allow_html=True)
     st.markdown("<style>:root{--acc:" + hex_c + ";--acc-rgb:" + rgb + ";}</style>", unsafe_allow_html=True)
 
-_FONTS = "@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Manrope:wght@500;700&family=Caveat+Brush&family=JetBrains+Mono:wght@500&display=swap');"
+_FONTS = "@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Manrope:wght@500;700&family=Caveat+Brush&family=JetBrains+Mono:wght@500&family=Syne:wght@700;800&family=Space+Mono:wght@400;700&display=swap');"
 
 # --- HOME HERO: green chalkboard (black frame), swinging, scene changes with LLM / RAG ---
 HERO_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
@@ -312,9 +363,9 @@ svg.scene{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
 .hang{position:relative;margin-top:18px;display:flex;flex-direction:column;align-items:center;transform-origin:50% 0;animation:swing2 3.2s ease-in-out -1s infinite alternate}
 @keyframes swing2{from{transform:rotate(-10deg)}to{transform:rotate(10deg)}}
 .hang svg{display:block;width:60px;height:22px}.hang line{stroke:#c0c4bd;stroke-width:1.6}
-.tag{background:#f3f5ee;color:#000;border-radius:14px;padding:9px 18px 10px;text-align:center;min-width:150px;max-width:270px;box-shadow:0 12px 30px rgba(0,0,0,.7),0 0 0 3px #000,0 0 0 4px __HEX__}
-.tag b{display:block;font:800 19px 'Bricolage Grotesque',sans-serif;letter-spacing:-.03em}
-.tag span{display:block;font:500 10.5px 'JetBrains Mono',monospace;color:#555;margin-top:3px;line-height:1.4}
+.tag{background:#000;color:#fff;border:1.5px solid __HEX__;border-radius:16px;padding:11px 22px 12px;text-align:center;min-width:160px;max-width:280px;box-shadow:0 14px 34px rgba(0,0,0,.8),0 0 28px rgba(__RGB__,.38)}
+.tag b{display:block;font:800 23px 'Syne',sans-serif;letter-spacing:.01em;color:#fff}
+.tag span{display:block;font:400 10.5px 'Space Mono',monospace;color:#c9d1ca;margin-top:4px;line-height:1.5;letter-spacing:.02em}
 .d{animation:draw .9s ease-out forwards}
 @keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 @keyframes draw{to{stroke-dashoffset:0}}
@@ -460,7 +511,6 @@ window.addEventListener('resize',size);
 })();
 </script></body></html>"""
 
-# --- LEVEL TRACK (XP ladder + counters) ---
 LEVEL_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 __FONTS__
 *{box-sizing:border-box}
@@ -693,6 +743,16 @@ if "brain_sel" not in st.session_state:
     st.session_state.brain_sel = "LLM"
 if "nav_sel" not in st.session_state:
     st.session_state.nav_sel = "Chat"
+if "marks_df" not in st.session_state:
+    st.session_state.marks_df = pd.DataFrame([
+        {"Subject": "Maths", "Obtained": 78.0, "Max": 100.0},
+        {"Subject": "Science", "Obtained": 84.0, "Max": 100.0},
+        {"Subject": "English", "Obtained": 66.0, "Max": 100.0},
+        {"Subject": "Hindi", "Obtained": 58.0, "Max": 100.0},
+        {"Subject": "Social Science", "Obtained": 72.0, "Max": 100.0},
+    ])
+if "exam_history" not in st.session_state:
+    st.session_state.exam_history = []
 
 def save_current_session():
     if st.session_state.chat:
@@ -722,6 +782,11 @@ def set_pending(question):
     st.session_state.nav_sel = "Chat"
     st.rerun()
 
+def send_on_enter():
+    q = st.session_state.get("main_chat_input_main", "").strip()
+    if q:
+        st.session_state.pending_q = q
+        st.session_state.main_chat_input_main = ""
 def switch_to_llm():
     st.session_state.bot_mode = "LLM Bot"
     st.session_state.current_page = "Chat"
@@ -806,9 +871,6 @@ if st.session_state.pending_q and st.session_state.user:
     st.session_state.current_page = "Chat"
     st.rerun()
 
-# ============================================================
-#  LOGIN  (student-pass scene + chalk form)
-# ============================================================
 if not st.session_state.user:
     show_html(LOGIN_HTML, 440)
     st.markdown("<div class='section-title' style='text-align:center;margin-top:20px'>Show your pass.</div><div class='section-sub' style='text-align:center'>Your personal AI study buddy. Sign in once and your study journey is saved.</div>", unsafe_allow_html=True)
@@ -991,8 +1053,8 @@ with st.sidebar:
                 st.session_state.chat = []
                 st.session_state.current_session_idx = None
                 st.rerun()
-nav_pick = seg_box("nav_sel", ["Chat", "Tools", "PDF", "Videos"])
-page_map = {"Chat": "Chat", "Tools": "Tools", "PDF": "PDF Chat", "Videos": "Videos"}
+nav_pick = seg_box("nav_sel", ["Chat", "Tools", "PDF", "Videos", "Marks"])
+page_map = {"Chat": "Chat", "Tools": "Tools", "PDF": "PDF Chat", "Videos": "Videos", "Marks": "Marks"}
 target_page = page_map.get(nav_pick, "Chat")
 if target_page != st.session_state.current_page:
     if target_page == "PDF Chat":
@@ -1004,9 +1066,6 @@ if target_page != st.session_state.current_page:
         st.rerun()
 st.markdown(f"<div class='tip-box'><span>You are on <b>{st.session_state.current_page}</b></span><span>Bot <b>{st.session_state.bot_mode}</b></span></div>", unsafe_allow_html=True)
 
-# ============================================================
-#  PAGE: CHAT
-# ============================================================
 if st.session_state.current_page == "Chat":
     banner("voice", "Chat", "Ask anything", "Type or speak. The answer lands on the board.")
     section("Trending questions", "Tap one, then press Ask.")
@@ -1044,34 +1103,51 @@ if st.session_state.current_page == "Chat":
     st.divider()
     section("Chat and speak", "Your question goes up, the AI answer comes on top.")
     with panel("composer"):
-        user_q = st.text_input("Ask anything... e.g. Teach me Gen AI", key="main_chat_input_main")
-        audio = st.audio_input("Press mic and speak...", key="mic_main_input_fixed")
+        try:
+            row = st.container(key="composer_row")
+        except TypeError:
+            row = st.container()
+        with row:
+            c_in, c_mic = st.columns([8, 1], gap="small")
+            with c_in:
+                user_q = st.text_input("Message", key="main_chat_input_main", placeholder="Ask anything... e.g. Teach me Gen AI", label_visibility="collapsed", on_change=send_on_enter)
+            with c_mic:
+                audio = None
+                try:
+                    with st.popover("🎙"):
+                        st.caption("Tap the mic, speak, then stop.")
+                        audio = st.audio_input("Speak", key="mic_main_input_fixed", label_visibility="collapsed")
+                except AttributeError:
+                    audio = st.audio_input("Speak", key="mic_main_input_fixed", label_visibility="collapsed")
         if audio is not None:
             audio_bytes = audio.read()
-            if audio_bytes and len(audio_bytes) > 100:
+            sig = hashlib.md5(audio_bytes).hexdigest() if audio_bytes else ""
+            if audio_bytes and len(audio_bytes) > 100 and sig != st.session_state.get("last_audio_sig"):
+                st.session_state.last_audio_sig = sig
                 with thinking("Listening", "Turning your voice into text"):
                     voice_text = transcribe_voice(audio_bytes, GROQ_KEY)
                 if voice_text:
-                    note("ok", "You said: " + voice_text)
                     set_pending(voice_text)
                 else:
                     note("warn", "Voice not understood. Please speak again.")
-        st.session_state.chat_act = seg_box("chat_act", ["Send", "Listen"])
-        if st.session_state.chat_act == "Send":
-            if st.button("Send / Ask", key="send_chat_btn_main", use_container_width=True, type="primary"):
-                if user_q.strip():
-                    set_pending(user_q.strip())
-                else:
-                    note("warn", "Please write something or speak first!")
-        if st.session_state.chat_act == "Listen":
-            if st.button("Listen Last Answer", key="speak_last_btn_main_top"):
-                if st.session_state.last_answer:
-                    audio_bytes = speak_text_fast(st.session_state.last_answer)
-                    if audio_bytes:
-                        autoplay_audio(audio_bytes)
-                        note("ok", "Playing fast voice.")
-                else:
-                    note("info", "First ask a question, then press Listen.")
+        b_send, b_listen = st.columns(2, gap="small")
+        with b_send:
+            send_clicked = st.button("Send", key="send_chat_btn_main", type="primary", use_container_width=True)
+        with b_listen:
+            listen_clicked = st.button("Listen", key="speak_last_btn_main_top", use_container_width=True)
+        if send_clicked:
+            if user_q.strip():
+                set_pending(user_q.strip())
+            else:
+                note("warn", "Please write something or speak first!")
+        if listen_clicked:
+            if st.session_state.last_answer:
+                audio_bytes = speak_text_fast(st.session_state.last_answer)
+                if audio_bytes:
+                    autoplay_audio(audio_bytes)
+                    note("ok", "Playing fast voice.")
+            else:
+                note("info", "First ask a question, then press Listen.")
     st.divider()
     show_chat()
 
@@ -1083,6 +1159,13 @@ if st.session_state.current_page == "Tools":
     with panel("topic"):
         topic = st.text_input("Write Topic - e.g. Python, Gen AI, LLM", placeholder="Type Python...", key="tool_topic_input_main", value=st.session_state.tool_topic)
     st.session_state.tool_topic = topic
+
+    section("Marks tools", "Track your exam marks with charts.")
+    st.markdown(card("Student Mark Analyser", "Pie chart, bar chart, grade and progress.<br>Find your weak subjects fast.", "p", "tool"), unsafe_allow_html=True)
+    if st.button("Open Mark Analyser", key="marksbtn_open"):
+        st.session_state.current_page = "Marks"
+        st.session_state.nav_sel = "Marks"
+        st.rerun()
 
     section("Study tools", "Learn, test and remember.")
     st.markdown(card("Make Quiz", "5 MCQs with options and answers.<br>Test yourself.", "b", "tool"), unsafe_allow_html=True)
@@ -1122,22 +1205,22 @@ if st.session_state.current_page == "Tools":
             set_pending(f"Summarize this YouTube video: {yt_link}. Give 10 points summary, 5 MCQs and short notes. Simple English.")
 
     section("Career tools", "Learn and get the job.")
-    st.markdown(card("Interview Questions", "10 Q and A for fresher job.<br>Be ready for the interview.", "r", "tool"), unsafe_allow_html=True)
+    st.markdown(card("Interview Questions", "10 Q and A for fresher job.<br>Be ready for the interview.", "y", "tool"), unsafe_allow_html=True)
     if st.button("Interview Questions", key="space3_interview"):
         set_pending(f"Make 10 interview questions and answers on {topic.strip() if topic.strip() else 'Gen AI'} for fresher job. Simple English.")
-    st.markdown(card("Project Ideas", "5 portfolio projects to get a job.<br>Show your skills.", "r", "tool"), unsafe_allow_html=True)
+    st.markdown(card("Project Ideas", "5 portfolio projects to get a job.<br>Show your skills.", "y", "tool"), unsafe_allow_html=True)
     if st.button("Project Ideas", key="space3_project"):
         set_pending(f"Give 5 best project ideas on {topic.strip() if topic.strip() else 'Python'} for portfolio to get job. With steps and tools. Simple English.")
-    st.markdown(card("Resume Builder", "Professional resume template.<br>Get shortlisted.", "r", "tool"), unsafe_allow_html=True)
+    st.markdown(card("Resume Builder", "Professional resume template.<br>Get shortlisted.", "y", "tool"), unsafe_allow_html=True)
     if st.button("Resume Builder", key="space3_resume"):
         set_pending(f"Make a professional resume template for {topic.strip() if topic.strip() else 'Gen AI Engineer'} fresher. Include Summary, Skills, Projects, Education, Contact. Simple English.")
-    st.markdown(card("Grammar Fixer", "Original, corrected and why.<br>Improve your English.", "r", "tool"), unsafe_allow_html=True)
+    st.markdown(card("Grammar Fixer", "Original, corrected and why.<br>Improve your English.", "y", "tool"), unsafe_allow_html=True)
     if st.button("Grammar Fixer", key="space3_grammar"):
         set_pending(f"Fix grammar and make this sentence better in simple English: {topic.strip() if topic.strip() else 'My English sentence'}. Show original, corrected, and why.")
-    st.markdown(card("Essay Writer", "200 word simple essay.<br>For school and college.", "r", "tool"), unsafe_allow_html=True)
+    st.markdown(card("Essay Writer", "200 word simple essay.<br>For school and college.", "y", "tool"), unsafe_allow_html=True)
     if st.button("Essay Writer", key="space3_essay"):
         set_pending(f"Write a simple 200 word essay on {topic.strip() if topic.strip() else 'My School'} in Simple English for school student.")
-    st.markdown(card("Career Counselor", "Full career plan with skills and jobs.<br>Clear roadmap.", "r", "tool"), unsafe_allow_html=True)
+    st.markdown(card("Career Counselor", "Full career plan with skills and jobs.<br>Clear roadmap.", "y", "tool"), unsafe_allow_html=True)
     if st.button("Career Counselor", key="space3_career"):
         set_pending(f"I want to build career in {topic.strip() if topic.strip() else 'Gen AI'}. Give full career plan: what to learn, what jobs, salary, skills, roadmap. Simple English.")
 
@@ -1161,10 +1244,13 @@ if st.session_state.current_page == "PDF Chat":
             if st.button("Build Brain From PDF", key="build_brain_btn_main", type="primary"):
                 with thinking("Building brain", "Reading every page of your PDF"):
                     try:
-                        with open("temp_upload.pdf", "wb") as f:
-                            f.write(uploaded.read())
-                        loader = PyPDFLoader("temp_upload.pdf")
-                        docs = loader.load()
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+                            tmp.write(uploaded.read())
+                            tmp_path = tmp.name
+                        try:
+                            docs = PyPDFLoader(tmp_path).load()
+                        finally:
+                            os.remove(tmp_path)
                         vs = build_brain_from_docs(docs)
                         if vs is not None:
                             st.session_state.vectorstore = vs
@@ -1194,7 +1280,7 @@ if st.session_state.current_page == "PDF Chat":
                     if st.session_state.vectorstore is not None:
                         docs = st.session_state.vectorstore.similarity_search(rag_q, k=3)
                         context = "\n".join([d.page_content[:1500] for d in docs])
-                except:
+                except Exception:
                     context = ""
                 st.session_state.pending_q = ""
                 st.session_state.chat.append({"role": "user", "content": f"[PDF] {rag_q}"})
@@ -1215,10 +1301,196 @@ if st.session_state.current_page == "PDF Chat":
     show_chat()
     if st.button("Go Back to Chat (LLM)", key="pdf_back_chat_btn"):
         switch_to_llm()
+PALETTE = ["#3d7bff", "#35d07f", "#ffb020", "#ff3347", "#a96bff", "#22d3ee", "#ff7ac6", "#c6f432", "#ff8a3d", "#7dd3fc"]
 
-# ============================================================
-#  PAGE: VIDEOS
-# ============================================================
+def grade_of(pct, pass_pct):
+    if pct >= 90:
+        return "A+", "#35d07f"
+    if pct >= 80:
+        return "A", "#35d07f"
+    if pct >= 70:
+        return "B", "#3d7bff"
+    if pct >= 60:
+        return "C", "#22d3ee"
+    if pct >= pass_pct:
+        return "D", "#ffb020"
+    return "F", "#ff3347"
+
+def clean_marks(df):
+    rows = []
+    for _, r in df.iterrows():
+        name = str(r.get("Subject") or "").strip()
+        if not name or name.lower() == "nan":
+            continue
+        try:
+            got = float(r.get("Obtained"))
+            mx = float(r.get("Max"))
+        except (TypeError, ValueError):
+            continue
+        if math.isnan(got) or math.isnan(mx) or mx <= 0:
+            continue
+        got = max(0.0, min(got, mx))
+        rows.append({"Subject": name, "Obtained": got, "Max": mx, "Percent": round(got / mx * 100, 1)})
+    return pd.DataFrame(rows, columns=["Subject", "Obtained", "Max", "Percent"])
+
+def analyse_marks(df, pass_pct):
+    total = float(df["Obtained"].sum())
+    max_total = float(df["Max"].sum())
+    pct = round(total / max_total * 100, 1)
+    grade, color = grade_of(pct, pass_pct)
+    failed = df[df["Percent"] < pass_pct]["Subject"].tolist()
+    best = df.loc[df["Percent"].idxmax()]
+    worst = df.loc[df["Percent"].idxmin()]
+    nxt = None
+    for th, g in [(pass_pct, "D"), (60, "C"), (70, "B"), (80, "A"), (90, "A+")]:
+        if th > pct:
+            nxt = (g, max(1, math.ceil(th / 100 * max_total - total)))
+            break
+    return {"total": total, "max_total": max_total, "pct": pct, "grade": grade, "color": color,
+            "failed": failed, "passed": not failed, "best": best, "worst": worst, "next": nxt}
+
+def style_chart(ch, height=320):
+    return (ch.properties(height=height, background="transparent")
+            .configure_view(strokeWidth=0)
+            .configure_axis(labelColor="#cfd6cb", titleColor="#cfd6cb", gridColor="#1c1c1c", domainColor="#333333", tickColor="#333333", labelFontSize=12)
+            .configure_legend(labelColor="#cfd6cb", titleColor="#cfd6cb", orient="bottom", labelFontSize=12))
+
+def show_chart(ch):
+    try:
+        st.altair_chart(ch, use_container_width=True, theme=None)
+    except TypeError:
+        st.altair_chart(ch, use_container_width=True)
+
+def pie_chart(df):
+    base = alt.Chart(df).encode(
+        theta=alt.Theta("Obtained:Q", stack=True),
+        color=alt.Color("Subject:N", scale=alt.Scale(range=PALETTE), legend=alt.Legend(title=None)),
+        tooltip=["Subject", "Obtained", "Max", "Percent"])
+    arc = base.mark_arc(innerRadius=60, outerRadius=118, stroke="#000", strokeWidth=3)
+    txt = base.mark_text(radius=140, size=12, fontWeight="bold").encode(text=alt.Text("Obtained:Q", format="g"), color=alt.value("#ffffff"))
+    return style_chart(arc + txt, 330)
+
+def lost_chart(total, max_total):
+    d = pd.DataFrame({"Part": ["Scored", "Lost"], "Marks": [total, max(0.0, max_total - total)]})
+    base = alt.Chart(d).encode(
+        theta=alt.Theta("Marks:Q", stack=True),
+        color=alt.Color("Part:N", scale=alt.Scale(domain=["Scored", "Lost"], range=["#35d07f", "#ff3347"]), legend=alt.Legend(title=None)),
+        tooltip=["Part", "Marks"])
+    arc = base.mark_arc(innerRadius=60, outerRadius=118, stroke="#000", strokeWidth=3)
+    txt = base.mark_text(radius=140, size=12, fontWeight="bold").encode(text=alt.Text("Marks:Q", format="g"), color=alt.value("#ffffff"))
+    return style_chart(arc + txt, 330)
+
+def bar_chart(df, pass_pct):
+    bars = alt.Chart(df).mark_bar(cornerRadiusTopLeft=8, cornerRadiusTopRight=8).encode(
+        x=alt.X("Subject:N", sort=None, axis=alt.Axis(labelAngle=-30, title=None)),
+        y=alt.Y("Percent:Q", scale=alt.Scale(domain=[0, 100]), title="Percent"),
+        color=alt.Color("Subject:N", scale=alt.Scale(range=PALETTE), legend=None),
+        tooltip=["Subject", "Obtained", "Max", "Percent"])
+    labels = bars.mark_text(dy=-8, fontSize=12, fontWeight="bold").encode(text=alt.Text("Percent:Q", format=".0f"), color=alt.value("#ffffff"))
+    rule = alt.Chart(pd.DataFrame({"y": [pass_pct]})).mark_rule(color="#ffb020", strokeDash=[6, 4], size=2).encode(y="y:Q")
+    return style_chart(bars + labels + rule, 330)
+
+def trend_chart(hist):
+    d = pd.DataFrame([{"Exam": h["exam"], "Percent": h["pct"], "Grade": h["grade"]} for h in hist])
+    line = alt.Chart(d).mark_line(point=alt.OverlayMarkDef(size=110, filled=True), strokeWidth=3, color="#ffb020").encode(
+        x=alt.X("Exam:N", sort=None, axis=alt.Axis(labelAngle=-20, title=None)),
+        y=alt.Y("Percent:Q", scale=alt.Scale(domain=[0, 100])),
+        tooltip=["Exam", "Percent", "Grade"])
+    labels = line.mark_text(dy=-16, fontSize=12, fontWeight="bold").encode(text=alt.Text("Percent:Q", format=".0f"), color=alt.value("#ffffff"))
+    return style_chart(line + labels, 300)
+
+def save_exam(entry):
+    hist = [h for h in st.session_state.exam_history if h["exam"] != entry["exam"]]
+    hist.append(entry)
+    st.session_state.exam_history = hist
+    st.session_state.ma_msg = "Saved: " + entry["exam"]
+
+def kpi(label, value, sub, color):
+    return "<div class='kpi' style='--k:" + color + "'><small>" + label + "</small><b>" + value + "</b><em>" + sub + "</em></div>"
+
+def ins(text, color):
+    return "<div class='ins' style='--k:" + color + "'>" + text + "</div>"
+
+if st.session_state.current_page == "Marks":
+    banner("gears", "Marks", "Mark analyser", "Add your marks. See pie, bar and progress.")
+    if st.session_state.get("ma_msg"):
+        note("ok", st.session_state.pop("ma_msg"))
+    with panel("marks"):
+        ma_name = st.text_input("Student name", value=str(st.session_state.user or ""), key="ma_name")
+        ma_exam = st.text_input("Exam name", value="Unit Test 1", key="ma_exam")
+        pass_pct = st.number_input("Pass mark (%)", min_value=1, max_value=100, value=35, step=1, key="ma_pass")
+        st.caption("Edit the table with your marks. Use the + row at the bottom to add a subject.")
+        edited = st.data_editor(
+            st.session_state.marks_df, num_rows="dynamic", use_container_width=True, hide_index=True,
+            column_config={
+                "Subject": st.column_config.TextColumn("Subject"),
+                "Obtained": st.column_config.NumberColumn("Marks", min_value=0, step=1),
+                "Max": st.column_config.NumberColumn("Out of", min_value=1, step=1),
+            })
+        st.session_state.marks_df = edited
+    df = clean_marks(edited)
+    if df.empty:
+        note("warn", "Add at least one subject with marks to see the analysis.")
+    else:
+        a = analyse_marks(df, pass_pct)
+        who = _html.escape(ma_name.strip() or "Student")
+        st.markdown(
+            "<div class='kpis'>"
+            + kpi("Total", f"{a['total']:g} / {a['max_total']:g}", who, "#3d7bff")
+            + kpi("Percentage", f"{a['pct']:.1f}%", _html.escape(ma_exam), "#35d07f")
+            + kpi("Grade", a["grade"], "Pass mark " + str(int(pass_pct)) + "%", a["color"])
+            + kpi("Result", "PASS" if a["passed"] else "FAIL", "All subjects clear" if a["passed"] else str(len(a["failed"])) + " subject(s) failed", "#35d07f" if a["passed"] else "#ff3347")
+            + "</div>", unsafe_allow_html=True)
+
+        section("Charts", "Pick a view.")
+        view = st.radio("Chart", ["Pie", "Bar", "Scored vs lost", "Progress"], horizontal=True, key="ma_view", label_visibility="collapsed")
+        if view == "Pie":
+            show_chart(pie_chart(df))
+        elif view == "Bar":
+            show_chart(bar_chart(df, pass_pct))
+        elif view == "Scored vs lost":
+            show_chart(lost_chart(a["total"], a["max_total"]))
+        else:
+            if st.session_state.exam_history:
+                show_chart(trend_chart(st.session_state.exam_history))
+                if len(st.session_state.exam_history) < 2:
+                    note("info", "Save one more exam to see your growth line.")
+            else:
+                note("info", "Press Save exam below. Saved exams appear here as a progress line.")
+
+        section("Insights", "What your marks say.")
+        best, worst = a["best"], a["worst"]
+        html_ins = ins("Strongest: <b>" + _html.escape(str(best["Subject"])) + "</b> at " + f"{best['Percent']:g}%", "#35d07f")
+        html_ins += ins("Needs work: <b>" + _html.escape(str(worst["Subject"])) + "</b> at " + f"{worst['Percent']:g}%", "#ff3347")
+        if a["failed"]:
+            html_ins += ins("Below pass mark: <b>" + _html.escape(", ".join(a["failed"])) + "</b>", "#ffb020")
+        if a["next"]:
+            html_ins += ins("Only <b>" + str(a["next"][1]) + "</b> more marks to reach grade <b>" + a["next"][0] + "</b>.", "#3d7bff")
+        else:
+            html_ins += ins("Top grade reached. Keep the habit going.", "#a96bff")
+        st.markdown(html_ins, unsafe_allow_html=True)
+
+        entry = {"exam": ma_exam.strip() or "Exam", "student": ma_name.strip(), "total": a["total"], "max": a["max_total"], "pct": a["pct"], "grade": a["grade"]}
+        c1, c2 = st.columns(2, gap="small")
+        with c1:
+            st.button("Save exam", key="marksbtn_save", use_container_width=True, on_click=save_exam, args=(entry,))
+        with c2:
+            plan = st.button("AI plan", key="marksbtn_plan", use_container_width=True)
+        st.download_button("Download CSV", df.to_csv(index=False).encode("utf-8"), file_name="marks.csv", mime="text/csv", key="marksbtn_csv", use_container_width=True)
+        if plan:
+            lines = "; ".join(f"{r.Subject}: {r.Obtained:g}/{r.Max:g}" for r in df.itertuples())
+            set_pending(f"My marks in {entry['exam']}: {lines}. Total {a['total']:g}/{a['max_total']:g} ({a['pct']:.1f}%), grade {a['grade']}. Weakest subject: {worst['Subject']}. Tell my strong and weak subjects, then make a 7-day improvement plan with daily study hours. Simple English.")
+
+    if st.session_state.exam_history:
+        section("Saved exams", "Your history this session.")
+        rows = "".join(
+            "<tr><td>" + _html.escape(h["exam"]) + "</td><td>" + f"{h['total']:g}/{h['max']:g}" + "</td><td>" + f"{h['pct']:g}%" + "</td><td class='g'>" + h["grade"] + "</td></tr>"
+            for h in st.session_state.exam_history)
+        st.markdown("<table class='mtable'><tr><th>Exam</th><th>Marks</th><th>%</th><th>Grade</th></tr>" + rows + "</table>", unsafe_allow_html=True)
+        if st.button("Clear saved exams", key="marksbtn_clear"):
+            st.session_state.exam_history = []
+            st.rerun()
+
 if st.session_state.current_page == "Videos":
     banner("film", "Videos", "Learn on screen", "Load a video, then get a summary or a quiz in Chat.")
     videos = [
