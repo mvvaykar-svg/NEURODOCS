@@ -323,15 +323,15 @@ videos = [
       ("What is LLM and ChatGPT?", "https://www.youtube.com/watch?v=UPBMG5EYydo"),
       ("Python for Beginners - Full Course", "https://www.youtube.com/watch?v=AA6RfgP-AHU"),
     ]
-    for i, (title, url) in enumerate(videos):
-        st.markdown(f"<div class='card {'red' if i % 2 else ''}'><b>{title}</b></div>", unsafe_allow_html=True)
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            if st.button("Load", key=f"vload_{i}"): st.session_state.selected_video = url; st.rerun()
-        with c2:
-            if st.button("Summary", key=f"vsum_{i}"): set_pending(f"Make summary of {title} in 10 points.")
-        with c3:
-            if st.button("Quiz", key=f"vquiz_{i}"): set_pending(f"Make 5 MCQs on {title} with answers.")
+for i, (title, url) in enumerate(videos):
+    st.markdown(f"<div class='card {'red' if i % 2 else ''}'><b>{title}</b></div>", unsafe_allow_html=True)
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        if st.button("Load", key=f"vload_{i}"): st.session_state.selected_video = url; st.rerun()
+    with c2:
+        if st.button("Summary", key=f"vsum_{i}"): set_pending(f"Make summary of {title} in 10 points.")
+    with c3:
+        if st.button("Quiz", key=f"vquiz_{i}"): set_pending(f"Make 5 MCQs on {title} with answers.")
     if st.session_state.selected_video:
         st.video(st.session_state.selected_video)
 
