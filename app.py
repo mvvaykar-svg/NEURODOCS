@@ -337,4 +337,4 @@ for i, (title, url) in enumerate(videos):
 
 
 st.divider()
-st.markdown("<p style='text-align:center;opacity:.6;font-size:12px'>Made by Viraj & Swapnil - D.R High School, Nandurbar<br>NeuroDocs AI - 2026</p>", unsafe_allow_html
+st.markdown("<p style='text-align:center;opacity:.6;font-size:12px'>Made by Viraj & Swapnil - D.R High School, Nandurbar<br>NeuroDocs AI - 2026</p>", unsafe_allow_html)
