@@ -1642,6 +1642,7 @@ if st.session_state.current_page == "Tools":
                 set_pending(f"Make {st.session_state.planner_days}-day study plan for {g}. I can study {st.session_state.planner_hours} hours per day. Give daily tasks, revision, test, and motivation. Simple English.")
 
     # ---------------- YOUTUBE ----------------
+    
     if tview == "youtube":
         section("YouTube notes", "Paste a link, get summary + quiz + notes.")
         with panel("planner"):
@@ -1696,7 +1697,7 @@ if st.session_state.current_page == "PDF Chat":
                 slot = st.empty()
                 slot.markdown(pipe_html(1), unsafe_allow_html=True)
                 time.sleep(0.35)
-slot.markdown(pipe_html(2), unsafe_allow_html=True)
+                slot.markdown(pipe_html(2), unsafe_allow_html=True)
                 context, sources = "", []
                 try:
                     if st.session_state.vectorstore is not None:
@@ -1706,7 +1707,7 @@ slot.markdown(pipe_html(2), unsafe_allow_html=True)
                             pg = d.metadata.get("page") if isinstance(getattr(d, "metadata", None), dict) else None
                             sources.append({"page": (pg + 1) if isinstance(pg, int) else None, "text": d.page_content[:260].replace("\n", " ")})
                 except Exception:
-                                 context, sources = "", []
+                    context, sources = "", []
                 time.sleep(0.3)
                 slot.markdown(pipe_html(3), unsafe_allow_html=True)
                 st.session_state.pending_q = ""
@@ -1730,10 +1731,6 @@ slot.markdown(pipe_html(2), unsafe_allow_html=True)
     show_chat()
     if st.button("Go Back to Chat (LLM)", key="pdf_back_chat_btn"):
         switch_to_llm()
-
-# ============================================================
-#  PAGE: MARKS  -  student mark analyser
-# ============================================================
 PALETTE = ["#3d7bff", "#35d07f", "#ffb020", "#ff3347", "#a96bff", "#22d3ee", "#ff7ac6", "#c6f432", "#ff8a3d", "#7dd3fc"]
 
 def grade_of(pct, pass_pct):
@@ -1822,6 +1819,16 @@ def bar_chart(df, pass_pct):
     labels = bars.mark_text(dy=-8, fontSize=12, fontWeight="bold").encode(text=alt.Text("Percent:Q", format=".0f"), color=alt.value("#ffffff"))
     rule = alt.Chart(pd.DataFrame({"y": [pass_pct]})).mark_rule(color="#ffb020", strokeDash=[6, 4], size=2).encode(y="y:Q")
     return style_chart(bars + labels + rule, 330)
+
+def trend_chart(hist):
+    d = pd.DataFrame([{"Exam": h["exam"], "Percent": h["pct"], "Grade": h["grade"]} for h in hist])
+    line = alt.Chart(d).mark_line(point=alt.OverlayMarkDef(size=110, filled=True), strokeWidth=3, color="#ffb020").encode(
+        x=alt.X("Exam:N", sort=None, axis=alt.Axis(labelAngle=-20, title=None)),
+        y=alt.Y("Percent:Q", scale=alt.Scale(domain=[0, 100])),
+        tooltip=["Exam", "Percent", "Grade"])
+    labels = line.mark_text(dy=-16, fontSize=12, fontWeight="bold").encode(text=alt.Text("Percent:Q", format=".0f"), color=alt.value("#ffffff"))
+    return style_chart(line + labels, 300)
+
 def save_exam(entry):
     hist = [h for h in st.session_state.exam_history if h["exam"] != entry["exam"]]
     hist.append(entry)
@@ -1913,6 +1920,7 @@ if st.session_state.current_page == "Marks":
         if st.button("Clear saved exams", key="marksbtn_clear"):
             st.session_state.exam_history = []
             st.rerun()
+
 if st.session_state.current_page == "Videos":
     banner("film", "Videos", "Learn on screen", "Load a video, then get a summary or a quiz in Chat.")
     videos = [
