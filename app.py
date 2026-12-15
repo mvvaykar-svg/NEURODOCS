@@ -317,7 +317,7 @@ if st.session_state.current_page == "PDF Chat":
     show_chat()
 st.session_state.current_page == "Videos"
 st.markdown("<div class='section-title'>🎥 Learn From Videos</div>", unsafe_allow_html=True)
-    videos = [
+videos = [
       ("How to Become Gen AI Engineer", "https://www.youtube.com/watch?v=aircAruvnKk"),
       ("Teach Me Python - Beginner to Advanced", "https://www.youtube.com/watch?v=_uQrJ0TkZlc"),
       ("What is LLM and ChatGPT?", "https://www.youtube.com/watch?v=UPBMG5EYydo"),
