@@ -2,6 +2,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 import json, time, os, requests, base64, re, sqlite3, hashlib, tempfile, math, html as _html
 import pandas as pd
+import datetime as _dt, hmac, urllib.parse
 import altair as alt
 from contextlib import contextmanager
 from io import BytesIO
@@ -30,6 +31,9 @@ def get_user_db():
     conn.execute("CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, pin TEXT)")
     return conn
 user_db = get_user_db()
+user_db.execute("CREATE TABLE IF NOT EXISTS activity (name TEXT, day TEXT, n INTEGER, PRIMARY KEY(name, day))")
+user_db.execute("CREATE TABLE IF NOT EXISTS marks (name TEXT, exam TEXT, total REAL, maxm REAL, pct REAL, grade TEXT, ts TEXT, PRIMARY KEY(name, exam))")
+user_db.commit()
 
 def voice_code():
     return {"Hindi": "hi", "Marathi": "mr"}.get(st.session_state.get("lang"), "en")
@@ -273,6 +277,7 @@ div[class*="st-key-panel_"]{background:linear-gradient(160deg,rgba(29,82,56,.40)
 @media (prefers-reduced-motion:reduce){.mq-track,.cradle i,.sb-sign,.sb-ring:before,.modepill i{animation:none !important;}}
 </style>
 """
+
 EXTRA_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Space+Mono:wght@400;700&display=swap');
@@ -334,10 +339,13 @@ def inject_theme(hex_c, rgb):
     st.markdown(THEME_CSS, unsafe_allow_html=True)
     st.markdown(EXTRA_CSS, unsafe_allow_html=True)
     st.markdown(FX_CSS, unsafe_allow_html=True)
+    st.markdown(FX2_CSS, unsafe_allow_html=True)
+    st.markdown(TOOLBTN_CSS, unsafe_allow_html=True)
     st.markdown("<style>:root{--acc:" + hex_c + ";--acc-rgb:" + rgb + ";}</style>", unsafe_allow_html=True)
 
 _FONTS = "@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Manrope:wght@500;700&family=Caveat+Brush&family=JetBrains+Mono:wght@500&family=Syne:wght@700;800&family=Space+Mono:wght@400;700&family=Unbounded:wght@600;800&display=swap');"
 
+# --- HOME HERO: green chalkboard (black frame), swinging, scene changes with LLM / RAG ---
 HERO_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 __FONTS__
 *{box-sizing:border-box}
@@ -489,7 +497,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 <div class="swing"><div class="strap"></div><div class="clip"></div>
 <div class="card"><div class="slot"></div><div class="head"><b>NeuroDocs</b><span>STUDENT PASS</span></div>
 <div class="photo"><i><svg viewBox="0 0 80 80"><circle cx="40" cy="31" r="14" fill="#f3f5ee"/><path d="M12 80c2-20 14-28 28-28s26 8 28 28z" fill="#f3f5ee"/></svg></i></div>
-<div class="nm"><small>NAME</small><b>Learner<span class="cur"></span></b></div>
+<div class="nm"><small>NAME</small><b>__NAME__<span class="cur"></span></b></div>
 <div class="holo"></div><div class="bar"></div></div></div></div>
 <script>
 (function(){
@@ -516,7 +524,6 @@ window.addEventListener('resize',size);
 })();
 </script></body></html>"""
 
-# --- LEVEL TRACK (XP ladder + counters) ---
 LEVEL_HTML = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 __FONTS__
 *{box-sizing:border-box}
@@ -758,7 +765,7 @@ if "marks_df" not in st.session_state:
     ])
 if "exam_history" not in st.session_state:
     st.session_state.exam_history = []
-for _k, _v in {"tool_view": None, "quiz": None, "cards": None, "focus_sessions": 0, "shown_mode": None, "typed_sig": ""}.items():
+for _k, _v in {"tool_view": None, "quiz": None, "cards": None, "focus_sessions": 0, "shown_mode": None, "typed_sig": "", "exam_date": None, "marks_loaded": False, "welcomed": False}.items():
     if _k not in st.session_state:
         st.session_state[_k] = _v
 if "badges_seen" not in st.session_state:
@@ -895,7 +902,6 @@ FX_CSS = """
 .scorebox span{display:block;color:#9aa39c !important;font-size:13px;margin-top:4px;line-height:1.5;}
 </style>
 """
-
 def pipe_html(step):
     steps = [("📄", "Your PDF"), ("🔎", "Search"), ("🧠", "LLM"), ("✨", "Answer")]
     out = "<div class='pipe'>"
@@ -1123,21 +1129,22 @@ def show_chat():
         st.markdown(card("No chat yet", "Ask a question above.<br>Try: Teach me Gen AI, or Teach me Python.", "g"), unsafe_allow_html=True)
         return
     chat = st.session_state.chat
+    AV = _html.escape(str(st.session_state.user or "U")[:1].upper())
     notes_txt = "# NeuroDocs notes\n\n" + "\n\n".join(("**You:** " if m["role"] == "user" else "**AI:** ") + m["content"] for m in chat)
     st.download_button("Download chat as notes (.md)", notes_txt.encode("utf-8"), file_name="neurodocs_notes.md", mime="text/markdown", key="marksbtn_notes", use_container_width=True)
     for i in range(len(chat) - 1, -1, -2):
         ai_msg = chat[i] if chat[i]["role"] == "assistant" else None
         user_msg = chat[i - 1] if i - 1 >= 0 and chat[i - 1]["role"] == "user" else None
         if ai_msg is None and chat[i]["role"] == "user":
-            st.markdown(f"<div class='chat-user'><div class='chat-label'>You</div>{fmt(chat[i]['content'])}</div>", unsafe_allow_html=True)
-            st.markdown("<div class='chat-ai'><div class='chat-label'>NeuroDocs AI</div>Thinking...</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='chat-user'><div class='chat-label'><span class='av'>{AV}</span>You</div>{fmt(chat[i]['content'])}</div>", unsafe_allow_html=True)
+            st.markdown("<div class='chat-ai'><div class='chat-label'><span class='av ai'>✦</span>NeuroDocs AI</div>Thinking...</div>", unsafe_allow_html=True)
             continue
         if user_msg:
-            st.markdown(f"<div class='chat-user'><div class='chat-label'>You</div>{fmt(user_msg['content'])}</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='chat-user'><div class='chat-label'><span class='av'>{AV}</span>You</div>{fmt(user_msg['content'])}</div>", unsafe_allow_html=True)
         if ai_msg:
             if i == len(chat) - 1:
                 def latest_box(body):
-                    return "<div class='latest-box'><div class='chat-label'>NeuroDocs AI - latest</div>" + body + "</div>"
+                    return "<div class='latest-box'><div class='chat-label'><span class='av ai'>✦</span>NeuroDocs AI<em>latest</em></div>" + body + "</div>"
                 sig = hashlib.md5(ai_msg["content"].encode("utf-8")).hexdigest()
                 if st.session_state.get("typed_sig") != sig and len(ai_msg["content"]) < 3000:
                     slot = st.empty()
@@ -1163,8 +1170,312 @@ def show_chat():
                         if audio_bytes:
                             autoplay_audio(audio_bytes)
             else:
-                st.markdown(f"<div class='chat-ai'><div class='chat-label'>NeuroDocs AI</div>{fmt(ai_msg['content'])}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='chat-ai'><div class='chat-label'><span class='av ai'>✦</span>NeuroDocs AI</div>{fmt(ai_msg['content'])}</div>", unsafe_allow_html=True)
                 show_sources(ai_msg)
+
+
+FX2_CSS = """
+<style>
+/* ---------- chat: matches the theme ---------- */
+.chat-label{display:flex !important;align-items:center;gap:8px;font:700 10px/1 'Space Mono',monospace !important;letter-spacing:.14em;margin-bottom:9px !important;}
+.chat-label .av{flex:none;width:23px;height:23px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#000;font:800 11px 'Unbounded',sans-serif;letter-spacing:0;}
+.chat-label .av.ai{background:linear-gradient(135deg,var(--acc),#35d07f);color:#000;}
+.chat-label em{font-style:normal;margin-left:auto;border:1px solid rgba(var(--acc-rgb),.7);color:var(--acc);border-radius:99px;padding:3px 9px;font-size:8.5px;}
+.chat-user{max-width:88% !important;margin:14px 0 8px auto !important;padding:13px 17px 14px !important;border-radius:24px 24px 6px 24px !important;background:linear-gradient(135deg,rgba(var(--acc-rgb),.95),rgba(var(--acc-rgb),.5)) !important;color:#fff !important;border:1px solid rgba(255,255,255,.2) !important;box-shadow:0 12px 30px rgba(var(--acc-rgb),.3) !important;font-size:14.5px;line-height:1.6;}
+.chat-user .chat-label{color:rgba(255,255,255,.9) !important;flex-direction:row-reverse;}
+.chat-ai{max-width:98% !important;margin:6px auto 16px 0 !important;padding:14px 18px 15px !important;border-radius:24px 24px 24px 6px !important;background:linear-gradient(160deg,#0c110e,#050605) !important;border:1px solid #1f2a24 !important;border-left:3px solid var(--acc) !important;box-shadow:0 10px 30px rgba(0,0,0,.55) !important;color:#dfe5dc !important;}
+.chat-ai .chat-label{color:var(--acc) !important;}
+.latest-box{position:relative;overflow:hidden;margin:10px 0 16px !important;padding:18px 20px !important;border-radius:26px !important;background:linear-gradient(#060807,#060807) padding-box,linear-gradient(120deg,var(--acc),#35d07f 50%,var(--acc)) border-box !important;border:1.5px solid transparent !important;box-shadow:0 0 50px rgba(var(--acc-rgb),.22),0 16px 40px rgba(0,0,0,.6) !important;color:#eef3ea !important;}
+.latest-box:before{content:"";position:absolute;inset:0 0 auto 0;height:90px;background:radial-gradient(260px 90px at 20% 0,rgba(var(--acc-rgb),.24),transparent 70%);pointer-events:none;}
+.latest-box .chat-label{color:var(--acc) !important;}
+.chat-ai b.h,.latest-box b.h{font:800 14px/1.3 'Unbounded',sans-serif !important;color:var(--acc) !important;margin-top:14px !important;letter-spacing:0 !important;}
+.chat-ai b,.latest-box b{color:#fff;}
+.chat-ai pre,.latest-box pre{background:#000 !important;border:1px solid rgba(var(--acc-rgb),.45) !important;border-radius:14px !important;color:#d7ead9 !important;}
+.chat-ai code,.latest-box code{background:rgba(var(--acc-rgb),.16) !important;color:#fff !important;border:1px solid rgba(var(--acc-rgb),.35);}
+/* ---------- trending: numbered colour cards ---------- */
+.st-key-trending_select_main{counter-reset:q;}
+.st-key-trending_select_main div[role="radiogroup"]>label{counter-increment:q;position:relative;background:linear-gradient(120deg,rgba(var(--tc,61,123,255),.18),#050505 68%) !important;border:1px solid rgba(var(--tc,61,123,255),.45) !important;padding:14px 16px 14px 62px !important;min-height:60px;}
+.st-key-trending_select_main div[role="radiogroup"]>label:nth-of-type(5n+1){--tc:61,123,255;}
+.st-key-trending_select_main div[role="radiogroup"]>label:nth-of-type(5n+2){--tc:53,208,127;}
+.st-key-trending_select_main div[role="radiogroup"]>label:nth-of-type(5n+3){--tc:255,51,71;}
+.st-key-trending_select_main div[role="radiogroup"]>label:nth-of-type(5n+4){--tc:255,176,32;}
+.st-key-trending_select_main div[role="radiogroup"]>label:nth-of-type(5n+5){--tc:169,107,255;}
+.st-key-trending_select_main div[role="radiogroup"]>label:before{content:counter(q,decimal-leading-zero);position:absolute;left:14px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font:800 12px 'Unbounded',sans-serif;color:#fff;background:rgba(var(--tc),.22);border:1px solid rgba(var(--tc),.7);}
+.st-key-trending_select_main div[role="radiogroup"]>label>div:first-child{position:absolute;opacity:0;width:0;height:0;pointer-events:none;}
+.st-key-trending_select_main div[role="radiogroup"]>label:has(input:checked){border-color:rgb(var(--tc)) !important;box-shadow:0 0 26px rgba(var(--tc),.5),inset 0 0 0 1px rgba(var(--tc),.6);}
+/* ---------- status bar ---------- */
+.sbar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px;}
+.sbar span{display:inline-flex;align-items:center;gap:7px;font:700 10.5px 'Space Mono',monospace;letter-spacing:.06em;color:#cfd6cb;background:#050505;border:1px solid #222;border-radius:99px;padding:7px 13px;}
+.sbar b{color:#fff;}
+.sbar i.live{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc);animation:livepulse 1.4s ease-in-out infinite;}
+@keyframes livepulse{50%{opacity:.35;transform:scale(.7)}}
+/* ---------- equal columns for button rows ---------- */
+.st-key-missionrow div[data-testid="stHorizontalBlock"],div[class*="st-key-vidrow"] div[data-testid="stHorizontalBlock"]{background:transparent !important;border:0 !important;box-shadow:none !important;padding:0 !important;margin:0 0 12px !important;gap:8px !important;}
+.st-key-missionrow div[data-testid="stColumn"],.st-key-missionrow div[data-testid="column"],div[class*="st-key-vidrow"] div[data-testid="stColumn"],div[class*="st-key-vidrow"] div[data-testid="column"]{flex:1 1 0% !important;min-width:0 !important;}
+/* ---------- mission card ---------- */
+.ms{background:radial-gradient(260px 160px at 100% 0,rgba(var(--acc-rgb),.22),transparent 70%),#030403;border:1px solid #20302a;border-radius:26px;padding:18px 18px 14px;margin:6px 0 12px;box-shadow:0 16px 40px rgba(0,0,0,.55);}
+.ms-top{display:flex;gap:16px;align-items:center;}
+.ms-list small,.ms-fl small{display:block;font:700 9.5px 'Space Mono',monospace;letter-spacing:.2em;color:#8a928c;margin-bottom:8px;}
+.ms-list ul{list-style:none;margin:0;padding:0;}
+.ms-list li{display:flex;align-items:center;gap:10px;font-size:13.5px;color:#cfd6cb;margin:7px 0;}
+.ms-list li i{flex:none;width:20px;height:20px;border-radius:7px;border:1.5px solid #3a443d;display:grid;place-items:center;font-style:normal;font-size:12px;color:#000;}
+.ms-list li.ok{color:#fff;}
+.ms-list li.ok i{background:#35d07f;border-color:#35d07f;box-shadow:0 0 14px #35d07f;}
+.ms-week{display:flex;gap:14px;align-items:flex-end;margin-top:14px;padding-top:14px;border-top:1px dashed #223029;}
+.ms-fl b{display:block;font:800 26px/1 'Unbounded',sans-serif;color:#fff;}
+.wbars{flex:1;display:flex;gap:7px;align-items:flex-end;height:70px;}
+.wb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:5px;}
+.wb i{display:block;width:100%;border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,var(--acc),#35d07f);min-height:6px;}
+.wb.z i{background:#1a211d;}
+.wb.now i{box-shadow:0 0 16px var(--acc);}
+.wb small{font:700 8.5px 'Space Mono',monospace;color:#7d867f;}
+.wb.now small{color:#fff;}
+/* ---------- daily challenge ---------- */
+.dcard{position:relative;overflow:hidden;margin:0 0 10px;padding:18px 18px 16px;border-radius:26px;background:linear-gradient(#050706,#050706) padding-box,linear-gradient(120deg,#35d07f,#3d7bff,#a96bff,#35d07f) border-box;background-size:auto,300% 100%;border:1.5px solid transparent;animation:dcflow 6s linear infinite;box-shadow:0 0 40px rgba(53,208,127,.14);}
+@keyframes dcflow{to{background-position:0 0,-300% 0}}
+.dcard .dc-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
+.dcard .dc-badge{font:700 10px 'Space Mono',monospace;letter-spacing:.18em;color:#35d07f;}
+.dcard .dc-xp{font:800 11px 'Space Mono',monospace;color:#000;background:#35d07f;border-radius:99px;padding:4px 11px;box-shadow:0 0 16px rgba(53,208,127,.7);}
+.dcard b{display:block;font:800 19px/1.3 'Unbounded',sans-serif;color:#fff;letter-spacing:-.01em;}
+.dcard small{display:block;margin-top:9px;color:#7f8981;font-size:12.5px;}
+/* ---------- exam countdown ---------- */
+.cd{display:flex;align-items:center;gap:16px;margin:0 0 12px;padding:16px 18px;border-radius:24px;background:radial-gradient(200px 120px at 0 0,color-mix(in srgb,var(--k) 28%,transparent),transparent 70%),#050505;border:1px solid color-mix(in srgb,var(--k) 55%,transparent);}
+.cd b{display:block;font:800 40px/1 'Unbounded',sans-serif;color:var(--k);text-shadow:0 0 24px var(--k);}
+.cd small{display:block;font:700 9px 'Space Mono',monospace;letter-spacing:.2em;color:#9aa39c;margin-top:5px;}
+.cd span{color:#cfd6cb !important;font-size:13.5px;line-height:1.5;}
+/* ---------- tools: spotlight + stats ---------- */
+.totd{position:relative;overflow:hidden;display:flex;gap:16px;align-items:center;margin:2px 0 8px;padding:18px;border-radius:26px;background:radial-gradient(240px 140px at 100% 0,rgba(var(--acr),.4),transparent 70%),linear-gradient(135deg,#0a0a0a,#000);border:1px solid rgba(var(--acr),.6);box-shadow:0 0 40px rgba(var(--acr),.2);}
+.totd:after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.09),transparent);animation:shine 4.5s ease-in-out infinite;}
+@keyframes shine{0%{left:-60%}60%,100%{left:130%}}
+.totd .sp-ic{flex:none;width:62px;height:62px;border-radius:20px;display:grid;place-items:center;font-size:32px;background:rgba(var(--acr),.2);border:1px solid rgba(var(--acr),.7);box-shadow:0 0 30px rgba(var(--acr),.5);animation:floaty 3s ease-in-out infinite;}
+@keyframes floaty{50%{transform:translateY(-5px)}}
+.totd small{display:block;font:700 9.5px 'Space Mono',monospace;letter-spacing:.2em;color:rgb(var(--acr));}
+.totd b{display:block;font:800 18px 'Unbounded',sans-serif;color:#fff;margin:5px 0 3px;}
+.totd span{display:block;color:#9aa39c !important;font-size:12.5px;line-height:1.45;}
+.tstat{display:flex;gap:8px;margin:2px 0 12px;}
+.tstat span{flex:1;text-align:center;background:#050505;border:1px solid #20302a;border-radius:16px;padding:10px 4px;font:700 9px 'Space Mono',monospace;letter-spacing:.12em;color:#8a928c;text-transform:uppercase;}
+.tstat b{display:block;font:800 20px 'Unbounded',sans-serif;color:#fff;letter-spacing:0;margin-bottom:3px;}
+.tile .ic{animation:floaty 3.4s ease-in-out infinite;}
+/* ---------- videos ---------- */
+.vcard{overflow:hidden;border-radius:24px;background:#030403;border:1px solid #20302a;margin:6px 0 8px;box-shadow:0 14px 34px rgba(0,0,0,.6);}
+.vth{position:relative;height:176px;background:linear-gradient(135deg,#143d2a,#0a1a12) center/cover no-repeat;}
+.vth:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.75));}
+.vth .vtag{position:absolute;z-index:2;left:12px;top:12px;font:700 9.5px 'Space Mono',monospace;letter-spacing:.14em;color:#fff;background:rgba(var(--vc),.85);border-radius:99px;padding:5px 11px;text-transform:uppercase;}
+.vth .vplay{position:absolute;z-index:2;right:14px;bottom:14px;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;font-size:18px;color:#000;background:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.2),0 10px 24px rgba(0,0,0,.6);padding-left:3px;}
+.vbody{padding:14px 16px 12px;}
+.vbody b{display:block;font:800 14.5px/1.35 'Unbounded',sans-serif;color:#fff;letter-spacing:-.01em;}
+.vbody span{display:block;margin-top:6px;color:#8d968f !important;font-size:12.5px;}
+/* ---------- marks extras ---------- */
+.subs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 14px;}
+.sg{display:flex;align-items:center;gap:11px;background:#030403;border:1px solid #20302a;border-radius:20px;padding:11px 12px;}
+.sg svg{flex:none;}
+.sg b{display:block;font:800 12.5px/1.25 'Unbounded',sans-serif;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:88px;}
+.sg small{display:block;font:700 10px 'Space Mono',monospace;color:#8a928c;margin-top:3px;}
+.sg i.gr{margin-left:auto;font:800 11px 'Space Mono',monospace;font-style:normal;color:#000;border-radius:8px;padding:3px 7px;}
+.radar{background:#030403;border:1px solid #20302a;border-radius:24px;padding:8px;margin:4px 0 10px;}
+.radar svg{display:block;width:100%;height:auto;max-height:330px;}
+/* ---------- login ---------- */
+.lg-title{font:800 clamp(26px,8vw,34px)/1.1 'Unbounded',sans-serif;color:#fff;margin:18px 0 8px;letter-spacing:-.03em;}
+.lg-title span{background:linear-gradient(90deg,#3d7bff,#35d07f,#ff3347);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.lg-sub{color:#9aa39c;font-size:14px;line-height:1.6;margin-bottom:14px;}
+.lg-stats{display:flex;gap:8px;margin:0 0 14px;}
+.lg-stats span{flex:1;text-align:center;background:#050505;border:1px solid #20302a;border-radius:16px;padding:10px 2px;font:700 8.5px 'Space Mono',monospace;letter-spacing:.1em;color:#8a928c;text-transform:uppercase;}
+.lg-stats b{display:block;font:800 15px 'Unbounded',sans-serif;color:#fff;letter-spacing:0;margin-bottom:3px;}
+.lg-or{display:flex;align-items:center;gap:12px;margin:16px 0 4px;color:#6f7871;font:700 10px 'Space Mono',monospace;letter-spacing:.2em;text-transform:uppercase;}
+.lg-or:before,.lg-or:after{content:"";flex:1;height:1px;background:#1c2620;}
+.lg-feats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:14px 0;}
+.lg-feats div{text-align:center;background:linear-gradient(160deg,rgba(var(--fc),.16),#050505 70%);border:1px solid rgba(var(--fc),.4);border-radius:18px;padding:12px 4px;font:700 9.5px 'Space Mono',monospace;color:#dfe5dc;letter-spacing:.04em;}
+.lg-feats i{display:block;font-style:normal;font-size:22px;margin-bottom:6px;}
+.meter{display:flex;align-items:center;gap:6px;margin:2px 0 10px;}
+.meter i{flex:1;height:6px;border-radius:9px;background:#1a211d;}
+.meter i.on{background:var(--mc);box-shadow:0 0 10px var(--mc);}
+.meter b{font:700 10px 'Space Mono',monospace;color:var(--mc);letter-spacing:.1em;min-width:62px;text-align:right;}
+.modefx.wel{animation-duration:2.9s;}
+.modefx .big.sm{font-size:clamp(34px,11vw,66px);}
+/* ---------- contact ---------- */
+.contact{position:relative;overflow:hidden;margin:6px 0 14px;padding:20px 18px;border-radius:26px;background:radial-gradient(240px 140px at 100% 0,rgba(255,51,71,.22),transparent 70%),radial-gradient(240px 140px at 0 100%,rgba(61,123,255,.22),transparent 70%),#030403;border:1px solid #26352d;}
+.contact b{display:block;font:800 17px 'Unbounded',sans-serif;color:#fff;margin-bottom:4px;}
+.contact p{margin:0 0 14px;color:#9aa39c !important;font-size:13.5px;line-height:1.55;}
+.cbtns{display:flex;gap:10px;flex-wrap:wrap;}
+.cbtn{flex:1 1 140px;text-align:center;text-decoration:none !important;font:800 13px 'Manrope',sans-serif;color:#fff !important;border:1px solid #3a443d;background:#000;border-radius:16px;padding:14px 10px;}
+.cbtn.g{background:linear-gradient(135deg,#ea4335,#c5221f);border-color:#ea4335;box-shadow:0 10px 26px rgba(234,67,53,.35);}
+.cmail{display:block;margin-top:12px;font:700 11.5px 'Space Mono',monospace;color:#cfd6cb;word-break:break-all;}
+</style>
+"""
+def log_activity(n=1):
+    try:
+        day = _dt.date.today().isoformat()
+        user_db.execute("INSERT INTO activity (name, day, n) VALUES (?,?,?) ON CONFLICT(name, day) DO UPDATE SET n = n + excluded.n", (str(st.session_state.user), day, n))
+        user_db.commit()
+    except Exception:
+        pass
+
+def activity_week():
+    try:
+        rows = dict(user_db.execute("SELECT day, n FROM activity WHERE name=?", (str(st.session_state.user),)).fetchall())
+    except Exception:
+        rows = {}
+    today = _dt.date.today()
+    week = []
+    for i in range(6, -1, -1):
+        d = today - _dt.timedelta(days=i)
+        week.append((d.strftime("%a")[:2], rows.get(d.isoformat(), 0), i == 0))
+    return week, rows
+
+def streak_days(rows):
+    d = _dt.date.today()
+    if rows.get(d.isoformat(), 0) <= 0:
+        d -= _dt.timedelta(days=1)
+    n = 0
+    while rows.get(d.isoformat(), 0) > 0:
+        n += 1
+        d -= _dt.timedelta(days=1)
+    return n
+
+def hash_pin(pin, salt=None):
+    salt = salt or os.urandom(8).hex()
+    h = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt.encode("utf-8"), 60000).hex()
+    return "pbkdf2$" + salt + "$" + h
+
+def check_pin(pin, stored):
+    if stored.startswith("pbkdf2$"):
+        try:
+            salt = stored.split("$")[1]
+        except IndexError:
+            return False
+        return hmac.compare_digest(hash_pin(pin, salt), stored)
+    return hmac.compare_digest(hashlib.sha256(pin.encode("utf-8")).hexdigest(), stored)
+
+def pin_strength(p):
+    score = 0
+    if len(p) >= 4:
+        score += 1
+    if len(p) >= 8:
+        score += 1
+    if re.search(r"[A-Za-z]", p) and re.search(r"\d", p):
+        score += 1
+    if re.search(r"[^A-Za-z0-9]", p) or len(p) >= 12:
+        score += 1
+    return score, ["Too short", "Weak", "Okay", "Good", "Strong"][score], ["#555555", "#ff3347", "#ffb020", "#3d7bff", "#35d07f"][score]
+
+def meter_html(p):
+    sc, lab, col = pin_strength(p)
+    return "<div class='meter' style='--mc:" + col + "'>" + "".join("<i class='" + ("on" if i < sc else "") + "'></i>" for i in range(4)) + "<b>" + lab.upper() + "</b></div>"
+
+def ring_svg(pct, color, size=84, r=34, sw=9, label=None):
+    c = 2 * 3.14159 * r
+    mid = size / 2
+    txt = label if label is not None else str(pct) + "%"
+    return ("<svg width='" + str(size) + "' height='" + str(size) + "' viewBox='0 0 " + str(size) + " " + str(size) + "'><circle cx='" + str(mid) + "' cy='" + str(mid) + "' r='" + str(r) + "' stroke='#1a211d' stroke-width='" + str(sw) + "' fill='none'/>"
+            "<circle cx='" + str(mid) + "' cy='" + str(mid) + "' r='" + str(r) + "' stroke='" + color + "' stroke-width='" + str(sw) + "' fill='none' stroke-linecap='round' transform='rotate(-90 " + str(mid) + " " + str(mid) + ")' stroke-dasharray='" + str(round(c * max(0, min(pct, 100)) / 100, 1)) + " " + str(round(c, 1)) + "'/>"
+            "<text x='" + str(mid) + "' y='" + str(mid + 4) + "' text-anchor='middle' fill='#fff' font-size='" + str(round(size * 0.2)) + "' font-weight='800' font-family='Unbounded,sans-serif'>" + txt + "</text></svg>")
+
+def mission_html(missions, pct, streak, week):
+    items = "".join("<li class='" + ("ok" if ok else "") + "'><i>" + ("✓" if ok else "") + "</i>" + lab + "</li>" for lab, ok in missions)
+    mx = max([n for _, n, _ in week] + [1])
+    bars = "".join("<div class='wb" + (" z" if n == 0 else "") + (" now" if now else "") + "'><i style='height:" + str(max(8, round(n / mx * 100))) + "%'></i><small>" + lab + "</small></div>" for lab, n, now in week)
+    return ("<div class='ms'><div class='ms-top'>" + ring_svg(pct, "#35d07f", 92, 38, 9) + "<div class='ms-list'><small>TODAY'S MISSION</small><ul>" + items + "</ul></div></div>"
+            "<div class='ms-week'><div class='ms-fl'><small>STREAK</small><b>🔥 " + str(streak) + "</b></div><div class='wbars'>" + bars + "</div></div></div>")
+
+def dcard_html(q):
+    return "<div class='dcard'><div class='dc-top'><span class='dc-badge'>DAILY CHALLENGE</span><span class='dc-xp'>+10 XP</span></div><b>" + _html.escape(q) + "</b><small>Answer it, then get the next one.</small></div>"
+
+def countdown_html(d):
+    days = (d - _dt.date.today()).days
+    col = "#ff3347" if days <= 7 else ("#ffb020" if days <= 30 else "#35d07f")
+    msg = "Final sprint. Revise every day." if days <= 7 else ("Make a plan and stay steady." if days <= 30 else "Plenty of time. Start early.")
+    return "<div class='cd' style='--k:" + col + "'><div><b>" + str(max(days, 0)) + "</b><small>DAYS LEFT</small></div><span>to your exam on " + d.strftime("%d %b %Y") + ". " + msg + "</span></div>"
+
+def welcome_html(name, streak):
+    chips = ["Day " + str(max(streak, 1)) + " streak", "Let us learn"]
+    return ("<div class='modefx wel' style='--fx:53,208,127'><div class='ring'></div><div class='ring r2'></div><div class='core'><div class='big sm'>WELCOME</div><div class='sub'>"
+            + _html.escape(str(name)[:18]) + "</div><div class='chips'>" + "".join("<span>" + c + "</span>" for c in chips) + "</div></div></div>")
+
+def sbar_html(page, bot, model, lang):
+    return ("<div class='sbar'><span><i class='live'></i><b>" + _html.escape(page) + "</b></span><span>" + _html.escape(bot) + "</span><span>" + _html.escape(model) + "</span><span>" + _html.escape(lang) + "</span></div>")
+
+def open_tool(t, tp):
+    if t.get("view") == "marks":
+        st.session_state.current_page = "Marks"
+        st.session_state.nav_sel = "Marks"
+        st.rerun()
+    elif t.get("view"):
+        st.session_state.tool_view = t["view"]
+        st.rerun()
+    else:
+        set_pending(t["prompt"](tp))
+
+def spot_html(t):
+    return ("<div class='totd t-" + t["tone"] + "'><div class='sp-ic'>" + t["icon"] + "</div><div><small>TOOL OF THE DAY</small><b>" + _html.escape(t["title"]) + "</b><span>" + _html.escape(t["desc"]) + "</span></div></div>")
+
+def tstat_html():
+    live = sum(1 for t in TOOLS if t["tag"] == "live")
+    return "<div class='tstat'><span><b>" + str(len(TOOLS)) + "</b>tools</span><span><b>" + str(len(TOOL_CATS) - 1) + "</b>types</span><span><b>" + str(live) + "</b>live</span></div>"
+
+def vid_id(u):
+    m = re.search(r"(?:v=|youtu\.be/)([\w-]{11})", u)
+    return m.group(1) if m else ""
+
+def vcard_html(v, rgb):
+    vid = vid_id(v["url"])
+    bg = "background-image:url(https://img.youtube.com/vi/" + vid + "/hqdefault.jpg);" if vid else ""
+    return ("<div class='vcard' style='--vc:" + rgb + "'><div class='vth' style='" + bg + "'><span class='vtag'>" + _html.escape(v["tag"]) + "</span><span class='vplay'>▶</span></div><div class='vbody'><b>"
+            + _html.escape(v["title"]) + "</b><span>" + _html.escape(v["desc"]) + "</span></div></div>")
+
+def subject_cards(df, pass_pct):
+    out = "<div class='subs'>"
+    for r in df.itertuples():
+        g, col = grade_of(r.Percent, pass_pct)
+        out += ("<div class='sg'>" + ring_svg(r.Percent, col, 56, 22, 6, "%d" % round(r.Percent)) + "<div><b>" + _html.escape(str(r.Subject)) + "</b><small>" + f"{r.Obtained:g}/{r.Max:g}" + "</small></div><i class='gr' style='background:" + col + "'>" + g + "</i></div>")
+    return out + "</div>"
+
+def radar_svg(df):
+    n = len(df)
+    if n < 3:
+        return ""
+    cx, cy, R = 160, 160, 100
+    def pt(i, rad):
+        ang = -math.pi / 2 + 2 * math.pi * i / n
+        return cx + rad * math.cos(ang), cy + rad * math.sin(ang)
+    s = "<svg viewBox='0 0 320 320' xmlns='http://www.w3.org/2000/svg'>"
+    for lvl in (25, 50, 75, 100):
+        s += "<polygon points='" + " ".join("%.1f,%.1f" % pt(i, R * lvl / 100) for i in range(n)) + "' fill='none' stroke='#26322b' stroke-width='1'/>"
+    for i in range(n):
+        x, y = pt(i, R)
+        s += "<line x1='%d' y1='%d' x2='%.1f' y2='%.1f' stroke='#26322b'/>" % (cx, cy, x, y)
+    vals = [pt(i, R * float(p) / 100) for i, p in enumerate(df["Percent"])]
+    s += "<polygon points='" + " ".join("%.1f,%.1f" % v for v in vals) + "' fill='rgba(169,107,255,.30)' stroke='#a96bff' stroke-width='2.5'/>"
+    for (x, y), p in zip(vals, df["Percent"]):
+        s += "<circle cx='%.1f' cy='%.1f' r='4.5' fill='#fff' stroke='#a96bff' stroke-width='2'/>" % (x, y)
+    for i, (name, p) in enumerate(zip(df["Subject"], df["Percent"])):
+        x, y = pt(i, R + 26)
+        anc = "middle" if abs(x - cx) < 12 else ("start" if x > cx else "end")
+        s += "<text x='%.1f' y='%.1f' text-anchor='%s' fill='#cfd6cb' font-size='10.5' font-family='Manrope,sans-serif' font-weight='700'>%s</text>" % (x, y, anc, _html.escape(str(name)[:11]))
+        s += "<text x='%.1f' y='%.1f' text-anchor='%s' fill='#a96bff' font-size='9.5' font-family='Space Mono,monospace' font-weight='700'>%d%%</text>" % (x, y + 12, anc, round(p))
+    return "<div class='radar'>" + s + "</svg></div>"
+
+def load_marks_history():
+    try:
+        rows = user_db.execute("SELECT exam, total, maxm, pct, grade FROM marks WHERE name=? ORDER BY ts", (str(st.session_state.user),)).fetchall()
+    except Exception:
+        rows = []
+    st.session_state.exam_history = [{"exam": r[0], "student": str(st.session_state.user), "total": r[1], "max": r[2], "pct": r[3], "grade": r[4]} for r in rows]
+
+def contact_html(msg, who):
+    to = "mvvaykar@gmail.com"
+    subj = urllib.parse.quote("NeuroDocs AI - message from " + who)
+    body = urllib.parse.quote((msg.strip() + "\n\n" if msg.strip() else "") + "- " + who)
+    gmail = "https://mail.google.com/mail/?view=cm&fs=1&to=" + to + "&su=" + subj + "&body=" + body
+    mailto = "mailto:" + to + "?subject=" + subj + "&body=" + body
+    return ("<div class='contact'><b>Contact us</b><p>Ideas, bugs or a hello? We read every email.</p><div class='cbtns'>"
+            "<a class='cbtn g' href='" + gmail + "' target='_blank' rel='noopener'>Open Gmail</a>"
+            "<a class='cbtn' href='" + mailto + "'>Send email</a></div><span class='cmail'>" + to + "</span></div>")
+
+def go_tool(view):
+    st.session_state.current_page = "Tools"
+    st.session_state.nav_sel = "Tools"
+    st.session_state.tool_view = view
+    st.rerun()
 is_rag = st.session_state.bot_mode != "LLM Bot"
 mode_key = "RAG" if is_rag else "LLM"
 if not st.session_state.user:
@@ -1172,8 +1483,13 @@ if not st.session_state.user:
 else:
     inject_theme(MODES[mode_key]["hex"], MODES[mode_key]["rgb"])
     if st.session_state.shown_mode is not None and st.session_state.shown_mode != mode_key:
-        st.markdown(modefx_html(mode_key), unsafe_allow_html=True)
+        if st.session_state.get("welcomed") and st.session_state.get("_wel_done", True):
+            st.markdown(modefx_html(mode_key), unsafe_allow_html=True)
     st.session_state.shown_mode = mode_key
+    if not st.session_state.get("welcomed"):
+        st.session_state.welcomed = True
+        _wk, _wr = activity_week()
+        st.markdown(welcome_html(st.session_state.user, streak_days(_wr)), unsafe_allow_html=True)
 
 if st.session_state.pending_q and st.session_state.user:
     q_to_ask = st.session_state.pending_q
@@ -1187,6 +1503,7 @@ if st.session_state.pending_q and st.session_state.user:
     st.session_state.last_answer = ans
     st.session_state.analytics["questions"] += 1
     st.session_state.analytics["xp"] += 5
+    log_activity()
     st.session_state.current_page = "Chat"
     st.rerun()
 
@@ -1194,42 +1511,70 @@ if st.session_state.pending_q and st.session_state.user:
 #  LOGIN  (student-pass scene + chalk form)
 # ============================================================
 if not st.session_state.user:
-    show_html(LOGIN_HTML, 440)
-    st.markdown("<div class='section-title' style='text-align:center;margin-top:20px'>Show your pass.</div><div class='section-sub' style='text-align:center'>Your personal AI study buddy. Sign in once and your study journey is saved.</div>", unsafe_allow_html=True)
-    if st.button("One Click Login - Direct Entry", key="direct_login_btn_main", use_container_width=True, type="primary"):
+    live_name = _html.escape(str(st.session_state.get("login_name_input", "")).strip()[:12]) or "Learner"
+    show_html(LOGIN_HTML, 440, NAME=live_name)
+    st.markdown("<div class='lg-title'>Welcome to <span>NeuroDocs</span></div><div class='lg-sub'>Chat with your notes, quiz yourself and track your marks. Built by students, for students.</div>"
+                "<div class='lg-stats'><span><b>22+</b>tools</span><span><b>3</b>languages</span><span><b>RAG</b>pdf chat</span><span><b>Voice</b>in + out</span></div>", unsafe_allow_html=True)
+    if st.button("Quick demo login - no password", key="direct_login_btn_main", use_container_width=True, type="primary"):
         st.session_state.user = "Viraj"
         st.session_state.goal = "Top in Exam"
-        note("ok", "Welcome Viraj!")
-        time.sleep(0.5)
+        st.session_state.welcomed = False
         st.rerun()
-    st.markdown("<p style='text-align:center;color:#58645c !important;margin:12px 0'>or sign in with a name</p>", unsafe_allow_html=True)
+    st.markdown("<div class='lg-or'>or use your own account</div>", unsafe_allow_html=True)
     with panel("login"):
-        st.markdown("<div class='kicker g'>New here? Same form creates your account</div>", unsafe_allow_html=True)
-        name = st.text_input("Your Name", placeholder="e.g. Viraj", key="login_name_input")
-        pin = st.text_input("Create Any Password", type="password", placeholder="e.g. mysecret123", key="login_pin_input")
+        auth = st.radio("Mode", ["Login", "Sign up"], horizontal=True, key="auth_mode", label_visibility="collapsed")
+        name = st.text_input("Your name", placeholder="e.g. Viraj", key="login_name_input")
+        pin = st.text_input("Password", type="password", placeholder="At least 4 characters", key="login_pin_input")
+        pin2 = ""
+        if auth == "Sign up":
+            pin2 = st.text_input("Confirm password", type="password", placeholder="Type it again", key="login_pin2_input")
+            st.markdown(meter_html(pin.strip()), unsafe_allow_html=True)
         goals = ["Top in Exam", "Learn Coding", "Board Exam", "Competitive Exam", "Learn English", "Become Gen AI Engineer"]
-        goal_pick = st.radio("Your Goal", goals, key="login_goal_select")
-        if st.button("Login or Signup - It is FREE", key="login_signup_btn_main", use_container_width=True, type="primary"):
-            if name.strip() and len(pin.strip()) >= 1:
-                hashed = hashlib.sha256(pin.strip().encode()).hexdigest()
-                row = user_db.execute("SELECT * FROM users WHERE name=?", (name.strip(),)).fetchone()
-                if row:
-                    if row[1] == hashed:
-                        st.session_state.user = name.strip()
-                        st.session_state.goal = goal_pick
-                        st.rerun()
-                    else:
-                        note("err", "Wrong password. Enter the correct password or use a new name.")
-                else:
-                    user_db.execute("INSERT INTO users VALUES (?,?)", (name.strip(), hashed))
-                    user_db.commit()
-                    st.session_state.user = name.strip()
-                    st.session_state.goal = goal_pick
-                    st.rerun()
+        goal_pick = st.radio("Your goal", goals, key="login_goal_select")
+        if st.button("Login" if auth == "Login" else "Create my account", key="login_signup_btn_main", use_container_width=True, type="primary"):
+            n, p = name.strip(), pin.strip()
+            if time.time() < st.session_state.get("login_lock", 0):
+                note("err", "Too many wrong tries. Please wait 30 seconds.")
+            elif not n or not p:
+                note("warn", "Please enter your name and password.")
             else:
-                note("warn", "Please enter your name and a password.")
+                row = user_db.execute("SELECT name, pin FROM users WHERE name=?", (n,)).fetchone()
+                done = False
+                if auth == "Login":
+                    if not row:
+                        note("err", "No account with this name. Choose Sign up.")
+                    elif check_pin(p, row[1]):
+                        if not row[1].startswith("pbkdf2$"):
+                            user_db.execute("UPDATE users SET pin=? WHERE name=?", (hash_pin(p), n))
+                            user_db.commit()
+                        done = True
+                    else:
+                        st.session_state.login_fails = st.session_state.get("login_fails", 0) + 1
+                        if st.session_state.login_fails >= 5:
+                            st.session_state.login_lock = time.time() + 30
+                            st.session_state.login_fails = 0
+                        note("err", "Wrong password. Try again.")
+                else:
+                    if row:
+                        note("err", "This name is taken. Choose another name or Login.")
+                    elif len(p) < 4:
+                        note("warn", "Password must be at least 4 characters.")
+                    elif p != pin2.strip():
+                        note("warn", "Passwords do not match.")
+                    else:
+                        user_db.execute("INSERT INTO users VALUES (?,?)", (n, hash_pin(p)))
+                        user_db.commit()
+                        done = True
+                if done:
+                    st.session_state.user = n
+                    st.session_state.goal = goal_pick
+                    st.session_state.welcomed = False
+                    st.rerun()
     st.markdown(pill(bool(GROQ_KEY), "API key active - ready" if GROQ_KEY else "API key not found - add it in Secrets or the sidebar"), unsafe_allow_html=True)
-    st.markdown(card("What you get", "Unlimited questions - YouTube summary - PDF chat with RAG<br>Mock test with timer - Study plan - Flashcards<br>Saved chats - Daily goal and XP points", "g"), unsafe_allow_html=True)
+    st.markdown("<div class='lg-feats'>"
+                "<div style='--fc:61,123,255'><i>📄</i>PDF CHAT</div><div style='--fc:53,208,127'><i>🧪</i>SMART QUIZ</div><div style='--fc:255,51,71'><i>🃏</i>FLIP CARDS</div>"
+                "<div style='--fc:255,176,32'><i>📊</i>MARK ANALYSER</div><div style='--fc:169,107,255'><i>⏱️</i>FOCUS TIMER</div><div style='--fc:34,211,238'><i>🎙️</i>VOICE + HINDI</div></div>", unsafe_allow_html=True)
+    st.markdown("<div class='foot'>Need help? <a href='mailto:mvvaykar@gmail.com'>mvvaykar@gmail.com</a></div>", unsafe_allow_html=True)
     ticker()
     st.stop()
 level = "Beginner"
@@ -1263,28 +1608,37 @@ quote_today = quotes[st.session_state.analytics["questions"] % len(quotes)]
 st.markdown(f"<div style='height:16px'></div><div class='focus'><div class='kicker'>Today's focus</div><h2>{focus_today}</h2><p>\"{quote_today}\"</p><span class='chip'>GOAL: {_html.escape(str(st.session_state.goal))}</span></div>", unsafe_allow_html=True)
 
 a_real = st.session_state.analytics
-show_html(LEVEL_HTML, 215, XP=a_real["xp"], XPC=min(a_real["xp"], 100), PCT=min(a_real["xp"], 100), Q=a_real["questions"], QZ=a_real["quizzes"], ST=a_real["streak"], LEVEL=level, HEX=M["hex"], RGB=M["rgb"])
+week, act_rows = activity_week()
+streak_now = streak_days(act_rows)
+show_html(LEVEL_HTML, 215, XP=a_real["xp"], XPC=min(a_real["xp"], 100), PCT=min(a_real["xp"], 100), Q=a_real["questions"], QZ=a_real["quizzes"], ST=streak_now, LEVEL=level, HEX=M["hex"], RGB=M["rgb"])
 st.caption(f"XP Progress: {xp} / 100 - {xp_percent}% to next level")
 section("Badges", "Unlock them by learning.")
 st.markdown(badges_html(), unsafe_allow_html=True)
 
-st.session_state.quick_pick = seg_box("quick_pick", ["Learn", "Practice", "Plan"])
-if st.session_state.quick_pick == "Learn":
-    st.markdown(card("Learn now", "Pick a trending question below in Chat and start.<br>Easy and fast.", "b"), unsafe_allow_html=True)
-if st.session_state.quick_pick == "Practice":
-    st.markdown(card("Practice now", "Open Tools and try Smart Quiz.<br>Get scored and earn XP.", "r"), unsafe_allow_html=True)
-if st.session_state.quick_pick == "Plan":
-    st.markdown(card("Plan now", "Open Tools and try Study Planner.<br>Plan your week.", "g"), unsafe_allow_html=True)
-
+missions = [("Ask 1 question", a_real["questions"] >= 1), ("Finish 1 quiz", a_real["quizzes"] >= 1), ("1 focus session", st.session_state.focus_sessions >= 1)]
+m_pct = round(sum(1 for _, ok in missions if ok) / len(missions) * 100)
+st.markdown(mission_html(missions, m_pct, streak_now, week), unsafe_allow_html=True)
 challenges = ["What is Python? Explain in 3 lines.", "What is Gen AI? Give 2 examples.", "What is RAG? Explain simply.", "What is LLM? Explain simply."]
 day_chal = challenges[a_real["questions"] % len(challenges)]
-st.markdown(f"<div class='challenge t-g'><div class='kicker g'>Daily challenge</div><b style='font:800 20px/1.2 Bricolage Grotesque,sans-serif;color:#fff;letter-spacing:-.025em'>{day_chal}</b><br><span class='chip'>+10 XP</span></div>", unsafe_allow_html=True)
-if st.button("Take Daily Challenge", key="daily_chal_btn"):
-    set_pending(day_chal + " This is my daily challenge, give answer and give me next challenge also.")
+st.markdown(dcard_html(day_chal), unsafe_allow_html=True)
+try:
+    mrow = st.container(key="missionrow")
+except TypeError:
+    mrow = st.container()
+with mrow:
+    mc1, mc2, mc3 = st.columns(3, gap="small")
+    with mc1:
+        if st.button("Challenge", key="tgb_g_m_challenge", use_container_width=True):
+            set_pending(day_chal + " This is my daily challenge, give answer and give me next challenge also.")
+    with mc2:
+        if st.button("Quiz", key="tgb_b_m_quiz", use_container_width=True):
+            go_tool("quiz")
+    with mc3:
+        if st.button("Focus", key="tgb_r_m_focus", use_container_width=True):
+            go_tool("focus")
+if st.session_state.exam_date and st.session_state.exam_date >= _dt.date.today():
+    st.markdown(countdown_html(st.session_state.exam_date), unsafe_allow_html=True)
 
-# ============================================================
-#  SIDEBAR
-# ============================================================
 with st.sidebar:
     uname = str(st.session_state.user)
     st.markdown(f"<div class='sb-profile'><div class='sb-ring'><span>{_html.escape(uname[:1].upper())}</span></div><div style='flex:1'><b>{_html.escape(uname)}</b><small>{level.upper()} - {xp} XP</small><div class='sb-xp'><i style='width:{max(xp_percent,4)}%'></i></div></div></div>", unsafe_allow_html=True)
@@ -1341,6 +1695,14 @@ with st.sidebar:
         daily_done = st.radio("Today Progress Percent", [0, 20, 40, 60, 80, 100], index=1, key="daily_slider_main", format_func=lambda v: str(v) + "%")
         st.markdown("<div class='bar'><i style='width:" + str(daily_done) + "%'></i></div>", unsafe_allow_html=True)
 
+    with st.expander("Exam countdown"):
+        d_in = st.date_input("Exam date", value=st.session_state.exam_date or (_dt.date.today() + _dt.timedelta(days=30)), key="exam_date_input")
+        if st.button("Set countdown", key="exam_set_btn"):
+            st.session_state.exam_date = d_in
+            st.rerun()
+        if st.session_state.exam_date and st.button("Clear countdown", key="exam_clear_btn"):
+            st.session_state.exam_date = None
+            st.rerun()
     with st.expander("Favourites"):
         if not st.session_state.favourites:
             st.caption("No favourites yet.")
@@ -1389,7 +1751,11 @@ if target_page != st.session_state.current_page:
     else:
         st.session_state.current_page = target_page
         st.rerun()
-st.markdown(f"<div class='tip-box'><span>You are on <b>{st.session_state.current_page}</b></span><span>Bot <b>{st.session_state.bot_mode}</b></span></div>", unsafe_allow_html=True)
+st.markdown(sbar_html(st.session_state.current_page, st.session_state.bot_mode, str(st.session_state.model_name).split('/')[-1], st.session_state.lang), unsafe_allow_html=True)
+
+# ============================================================
+#  PAGE: CHAT
+# ============================================================
 if st.session_state.current_page == "Chat":
     banner("voice", "Chat", "Ask anything", "Type or speak. The answer lands on the board.")
     section("Trending questions", "Tap one, then press Ask.")
@@ -1475,9 +1841,6 @@ if st.session_state.current_page == "Chat":
     st.divider()
     show_chat()
 
-# ============================================================
-#  PAGE: TOOLS
-# ============================================================
 if st.session_state.current_page == "Tools":
     banner("gears", "Tools", "Your toolbox", "Pick a topic, then tap any tool.")
     with panel("topic"):
@@ -1493,7 +1856,11 @@ if st.session_state.current_page == "Tools":
 
     # ---------------- HUB ----------------
     if tview is None:
-        st.markdown(TOOLBTN_CSS, unsafe_allow_html=True)
+        day_t = TOOLS[_dt.date.today().timetuple().tm_yday % len(TOOLS)]
+        st.markdown(spot_html(day_t), unsafe_allow_html=True)
+        if st.button("Try it now", key="tgb_" + day_t["tone"] + "_spot", use_container_width=True):
+            open_tool(day_t, tp)
+        st.markdown(tstat_html(), unsafe_allow_html=True)
         tq = st.text_input("Search tools", placeholder="Search tools... quiz, notes, resume", key="tool_search", label_visibility="collapsed")
         tcat = st.radio("Category", TOOL_CATS, horizontal=True, key="tool_cat", label_visibility="collapsed")
         items = [t for t in TOOLS if (tcat == "All" or t["cat"] == tcat) and (not tq.strip() or tq.lower().strip() in (t["title"] + " " + t["desc"] + " " + t["cat"]).lower())]
@@ -1511,15 +1878,7 @@ if st.session_state.current_page == "Tools":
                     with col:
                         st.markdown(tile_html(t), unsafe_allow_html=True)
                         if st.button("Open" if t.get("view") else "Run", key="tgb_" + t["tone"] + "_" + t["id"], use_container_width=True):
-                            if t.get("view") == "marks":
-                                st.session_state.current_page = "Marks"
-                                st.session_state.nav_sel = "Marks"
-                                st.rerun()
-                            elif t.get("view"):
-                                st.session_state.tool_view = t["view"]
-                                st.rerun()
-                            else:
-                                set_pending(t["prompt"](tp))
+                            open_tool(t, tp)
 
     # ---------------- SMART QUIZ ----------------
     if tview == "quiz":
@@ -1565,6 +1924,7 @@ if st.session_state.current_page == "Tools":
                     score = sum(1 for i, q in enumerate(qs) if chosen[i] == q["answer"])
                     qz["chosen"], qz["done"], qz["score"], qz["secs"] = chosen, True, score, int(time.time() - qz["start"])
                     st.session_state.analytics["quizzes"] += 1
+                    log_activity()
                     st.session_state.analytics["xp"] += score * 3 + (10 if score == len(qs) else 0)
                     st.rerun()
             else:
@@ -1625,6 +1985,7 @@ if st.session_state.current_page == "Tools":
         st.caption("Sessions finished: " + str(st.session_state.focus_sessions))
         if st.button("I finished a session: claim +10 XP", key="marksbtn_claim", use_container_width=True):
             st.session_state.focus_sessions += 1
+            log_activity()
             st.session_state.analytics["xp"] += 10
             st.rerun()
 
@@ -1642,7 +2003,6 @@ if st.session_state.current_page == "Tools":
                 set_pending(f"Make {st.session_state.planner_days}-day study plan for {g}. I can study {st.session_state.planner_hours} hours per day. Give daily tasks, revision, test, and motivation. Simple English.")
 
     # ---------------- YOUTUBE ----------------
-    
     if tview == "youtube":
         section("YouTube notes", "Paste a link, get summary + quiz + notes.")
         with panel("planner"):
@@ -1731,6 +2091,10 @@ if st.session_state.current_page == "PDF Chat":
     show_chat()
     if st.button("Go Back to Chat (LLM)", key="pdf_back_chat_btn"):
         switch_to_llm()
+
+# ============================================================
+#  PAGE: MARKS  -  student mark analyser
+# ============================================================
 PALETTE = ["#3d7bff", "#35d07f", "#ffb020", "#ff3347", "#a96bff", "#22d3ee", "#ff7ac6", "#c6f432", "#ff8a3d", "#7dd3fc"]
 
 def grade_of(pct, pass_pct):
@@ -1833,6 +2197,12 @@ def save_exam(entry):
     hist = [h for h in st.session_state.exam_history if h["exam"] != entry["exam"]]
     hist.append(entry)
     st.session_state.exam_history = hist
+    try:
+        user_db.execute("INSERT OR REPLACE INTO marks VALUES (?,?,?,?,?,?,?)", (str(st.session_state.user), entry["exam"], entry["total"], entry["max"], entry["pct"], entry["grade"], _dt.datetime.now().isoformat()))
+        user_db.commit()
+    except Exception:
+        pass
+    log_activity()
     st.session_state.ma_msg = "Saved: " + entry["exam"]
 
 def kpi(label, value, sub, color):
@@ -1842,13 +2212,17 @@ def ins(text, color):
     return "<div class='ins' style='--k:" + color + "'>" + text + "</div>"
 
 if st.session_state.current_page == "Marks":
-    banner("gears", "Marks", "Mark analyser", "Add your marks. See pie, bar and progress.")
+    banner("gears", "Marks", "Mark analyser", "Charts, radar, goals and what-if.")
+    if not st.session_state.get("marks_loaded"):
+        load_marks_history()
+        st.session_state.marks_loaded = True
     if st.session_state.get("ma_msg"):
         note("ok", st.session_state.pop("ma_msg"))
     with panel("marks"):
         ma_name = st.text_input("Student name", value=str(st.session_state.user or ""), key="ma_name")
         ma_exam = st.text_input("Exam name", value="Unit Test 1", key="ma_exam")
         pass_pct = st.number_input("Pass mark (%)", min_value=1, max_value=100, value=35, step=1, key="ma_pass")
+        target = st.number_input("My target (%)", min_value=1, max_value=100, value=85, step=1, key="ma_target")
         st.caption("Edit the table with your marks. Use the + row at the bottom to add a subject.")
         edited = st.data_editor(
             st.session_state.marks_df, num_rows="dynamic", use_container_width=True, hide_index=True,
@@ -1863,33 +2237,51 @@ if st.session_state.current_page == "Marks":
         note("warn", "Add at least one subject with marks to see the analysis.")
     else:
         a = analyse_marks(df, pass_pct)
+        best, worst = a["best"], a["worst"]
+        exam_name = ma_exam.strip() or "Exam"
+        hist = st.session_state.exam_history
+        prev = next((h for h in reversed(hist) if h["exam"] != exam_name), None)
+        if prev:
+            dlt = a["pct"] - prev["pct"]
+            pct_sub = ("▲ +" if dlt >= 0 else "▼ ") + f"{dlt:.1f} vs " + _html.escape(prev["exam"])
+        else:
+            pct_sub = _html.escape(exam_name)
+        level_txt = "Outstanding" if a["pct"] >= 90 else ("Excellent" if a["pct"] >= 75 else ("Good" if a["pct"] >= 60 else ("Average" if a["pct"] >= pass_pct else "Needs focus")))
         who = _html.escape(ma_name.strip() or "Student")
         st.markdown(
             "<div class='kpis'>"
             + kpi("Total", f"{a['total']:g} / {a['max_total']:g}", who, "#3d7bff")
-            + kpi("Percentage", f"{a['pct']:.1f}%", _html.escape(ma_exam), "#35d07f")
-            + kpi("Grade", a["grade"], "Pass mark " + str(int(pass_pct)) + "%", a["color"])
+            + kpi("Percentage", f"{a['pct']:.1f}%", pct_sub, "#35d07f" if not prev or a["pct"] >= prev["pct"] else "#ff3347")
+            + kpi("Grade", a["grade"], level_txt, a["color"])
             + kpi("Result", "PASS" if a["passed"] else "FAIL", "All subjects clear" if a["passed"] else str(len(a["failed"])) + " subject(s) failed", "#35d07f" if a["passed"] else "#ff3347")
             + "</div>", unsafe_allow_html=True)
 
+        section("Subjects", "One ring for each subject.")
+        st.markdown(subject_cards(df, pass_pct), unsafe_allow_html=True)
+
         section("Charts", "Pick a view.")
-        view = st.radio("Chart", ["Pie", "Bar", "Scored vs lost", "Progress"], horizontal=True, key="ma_view", label_visibility="collapsed")
+        view = st.radio("Chart", ["Pie", "Bar", "Radar", "Scored vs lost", "Progress"], horizontal=True, key="ma_view", label_visibility="collapsed")
         if view == "Pie":
             show_chart(pie_chart(df))
         elif view == "Bar":
             show_chart(bar_chart(df, pass_pct))
+        elif view == "Radar":
+            svg = radar_svg(df)
+            if svg:
+                st.markdown(svg, unsafe_allow_html=True)
+            else:
+                note("info", "Add at least 3 subjects to see the radar.")
         elif view == "Scored vs lost":
             show_chart(lost_chart(a["total"], a["max_total"]))
         else:
-            if st.session_state.exam_history:
-                show_chart(trend_chart(st.session_state.exam_history))
-                if len(st.session_state.exam_history) < 2:
+            if hist:
+                show_chart(trend_chart(hist))
+                if len(hist) < 2:
                     note("info", "Save one more exam to see your growth line.")
             else:
                 note("info", "Press Save exam below. Saved exams appear here as a progress line.")
 
         section("Insights", "What your marks say.")
-        best, worst = a["best"], a["worst"]
         html_ins = ins("Strongest: <b>" + _html.escape(str(best["Subject"])) + "</b> at " + f"{best['Percent']:g}%", "#35d07f")
         html_ins += ins("Needs work: <b>" + _html.escape(str(worst["Subject"])) + "</b> at " + f"{worst['Percent']:g}%", "#ff3347")
         if a["failed"]:
@@ -1898,9 +2290,28 @@ if st.session_state.current_page == "Marks":
             html_ins += ins("Only <b>" + str(a["next"][1]) + "</b> more marks to reach grade <b>" + a["next"][0] + "</b>.", "#3d7bff")
         else:
             html_ins += ins("Top grade reached. Keep the habit going.", "#a96bff")
+        if a["pct"] >= target:
+            html_ins += ins("Target <b>" + str(int(target)) + "%</b> reached. Set a higher one.", "#35d07f")
+        else:
+            gap = df.assign(Gap=((target - df["Percent"]).clip(lower=0) / 100 * df["Max"]).apply(math.ceil)).sort_values("Gap", ascending=False).head(3)
+            parts = ", ".join(_html.escape(str(r.Subject)) + " <b>+" + str(int(r.Gap)) + "</b>" for r in gap.itertuples() if r.Gap > 0)
+            html_ins += ins("To reach <b>" + str(int(target)) + "%</b> aim for: " + parts, "#ffb020")
         st.markdown(html_ins, unsafe_allow_html=True)
 
-        entry = {"exam": ma_exam.strip() or "Exam", "student": ma_name.strip(), "total": a["total"], "max": a["max_total"], "pct": a["pct"], "grade": a["grade"]}
+        section("What if?", "Try extra marks in one subject.")
+        subs = df["Subject"].tolist()
+        wi = st.radio("Subject", subs, index=subs.index(str(worst["Subject"])), horizontal=True, key="ma_wi_sub", label_visibility="collapsed")
+        wrow = df[df["Subject"] == wi].iloc[0]
+        head = int(wrow["Max"] - wrow["Obtained"])
+        if head >= 1:
+            add = st.slider("Extra marks in " + str(wi), 0, head, min(10, head), key="ma_wi_add_" + str(wi))
+            new_pct = round((a["total"] + add) / a["max_total"] * 100, 1)
+            ng, _gc = grade_of(new_pct, pass_pct)
+            st.markdown(ins("With <b>+" + str(add) + "</b> in <b>" + _html.escape(str(wi)) + "</b> your total becomes <b>" + str(new_pct) + "%</b> (grade <b>" + ng + "</b>).", "#a96bff"), unsafe_allow_html=True)
+        else:
+            note("info", "This subject already has full marks.")
+
+        entry = {"exam": exam_name, "student": ma_name.strip(), "total": a["total"], "max": a["max_total"], "pct": a["pct"], "grade": a["grade"]}
         c1, c2 = st.columns(2, gap="small")
         with c1:
             st.button("Save exam", key="marksbtn_save", use_container_width=True, on_click=save_exam, args=(entry,))
@@ -1909,20 +2320,24 @@ if st.session_state.current_page == "Marks":
         st.download_button("Download CSV", df.to_csv(index=False).encode("utf-8"), file_name="marks.csv", mime="text/csv", key="marksbtn_csv", use_container_width=True)
         if plan:
             lines = "; ".join(f"{r.Subject}: {r.Obtained:g}/{r.Max:g}" for r in df.itertuples())
-            set_pending(f"My marks in {entry['exam']}: {lines}. Total {a['total']:g}/{a['max_total']:g} ({a['pct']:.1f}%), grade {a['grade']}. Weakest subject: {worst['Subject']}. Tell my strong and weak subjects, then make a 7-day improvement plan with daily study hours. Simple English.")
+            set_pending(f"My marks in {exam_name}: {lines}. Total {a['total']:g}/{a['max_total']:g} ({a['pct']:.1f}%), grade {a['grade']}. My target is {int(target)}%. Weakest subject: {worst['Subject']}. Tell my strong and weak subjects, then make a 7-day improvement plan with daily study hours to reach my target. Simple English.")
 
     if st.session_state.exam_history:
-        section("Saved exams", "Your history this session.")
+        section("Saved exams", "Saved to your account.")
         rows = "".join(
             "<tr><td>" + _html.escape(h["exam"]) + "</td><td>" + f"{h['total']:g}/{h['max']:g}" + "</td><td>" + f"{h['pct']:g}%" + "</td><td class='g'>" + h["grade"] + "</td></tr>"
             for h in st.session_state.exam_history)
         st.markdown("<table class='mtable'><tr><th>Exam</th><th>Marks</th><th>%</th><th>Grade</th></tr>" + rows + "</table>", unsafe_allow_html=True)
         if st.button("Clear saved exams", key="marksbtn_clear"):
+            try:
+                user_db.execute("DELETE FROM marks WHERE name=?", (str(st.session_state.user),))
+                user_db.commit()
+            except Exception:
+                pass
             st.session_state.exam_history = []
             st.rerun()
-
 if st.session_state.current_page == "Videos":
-    banner("film", "Videos", "Learn on screen", "Load a video, then get a summary or a quiz in Chat.")
+    banner("film", "Videos", "Learn on screen", "Watch here. Summary and quiz in one tap.")
     videos = [
         {"title": "How to Become Gen AI Engineer - Full Roadmap", "desc": "Gen AI Roadmap from zero to job.", "url": "https://www.youtube.com/watch?v=aircAruvnKk", "tag": "Gen AI"},
         {"title": "Teach Me Python - Beginner to Advanced", "desc": "Learn Python in simple way.", "url": "https://www.youtube.com/watch?v=_uQrJ0TkZlc", "tag": "Python"},
@@ -1931,31 +2346,46 @@ if st.session_state.current_page == "Videos":
         {"title": "Python for Beginners - Full Course", "desc": "Python full course.", "url": "https://www.youtube.com/watch?v=AA6RfgP-AHU", "tag": "Python"},
         {"title": "Gen AI Projects for Portfolio", "desc": "Best projects to get job in AI.", "url": "https://www.youtube.com/watch?v=libKVRa01L8", "tag": "Gen AI"},
     ]
-    search_v = st.text_input("Search Video...", key="video_search_input_main")
-    filtered = videos
-    if search_v.strip():
-        filtered = [v for v in videos if search_v.lower() in v["title"].lower() or search_v.lower() in v["tag"].lower()]
+    tag_rgb = {"Gen AI": "255,51,71", "Python": "61,123,255", "AI": "169,107,255"}
+    with panel("vidlink"):
+        st.markdown("<div class='kicker g'>Paste any YouTube link</div>", unsafe_allow_html=True)
+        own = st.text_input("YouTube link", placeholder="https://youtube.com/watch?v=...", key="vid_own_link", label_visibility="collapsed")
+        if own.strip():
+            st.video(own.strip())
+            if st.button("Summarize this video", key="tgb_g_vo_sum", use_container_width=True):
+                set_pending(f"Summarize this YouTube video: {own.strip()}. Give 10 points summary and short notes. Simple English.")
+            if st.button("Make a quiz from it", key="tgb_y_vo_quiz", use_container_width=True):
+                set_pending(f"Make 5 MCQs with answers from this YouTube video: {own.strip()}. Simple English.")
+    search_v = st.text_input("Search Video...", placeholder="Search videos...", key="video_search_input_main", label_visibility="collapsed")
+    vtag = st.radio("Topic", ["All", "Gen AI", "Python", "AI"], horizontal=True, key="vid_tag", label_visibility="collapsed")
+    filtered = [v for v in videos if (vtag == "All" or v["tag"] == vtag) and (not search_v.strip() or search_v.lower() in (v["title"] + " " + v["tag"]).lower())]
     if not filtered:
         note("info", "No video found. Try another name.")
     for i, video in enumerate(filtered):
-        tone = "r" if i % 2 == 0 else "b"
-        st.markdown(card(video['title'], video['desc'] + "<br>Tag: " + video['tag'], tone), unsafe_allow_html=True)
-        v_pick = seg_box(f"video_act_{i}", ["Load", "Summary", "Quiz"])
-        if v_pick == "Load":
-            if st.button("Load This Video", key=f"load_video_{i}"):
-                st.session_state.selected_video = video["url"]
-                st.video(video["url"])
-                note("ok", "Video loaded!")
-        if v_pick == "Summary":
-            if st.button("Get Summary", key=f"video_summary_{i}"):
-                set_pending(f"Make summary of {video['title']} in 10 points. Simple English.")
-        if v_pick == "Quiz":
-            if st.button("Get Quiz", key=f"video_quiz_{i}"):
-                set_pending(f"Make 5 MCQs on {video['title']} with options and answers. Simple English.")
-    if st.session_state.selected_video:
-        st.divider()
-        section("Now playing")
-        st.video(st.session_state.selected_video)
+        playing = st.session_state.selected_video == video["url"]
+        if playing:
+            st.video(video["url"])
+            st.markdown("<div class='vbody'><b>" + _html.escape(video["title"]) + "</b></div>", unsafe_allow_html=True)
+        else:
+            st.markdown(vcard_html(video, tag_rgb.get(video["tag"], "53,208,127")), unsafe_allow_html=True)
+        try:
+            vrow = st.container(key="vidrow_" + str(i))
+        except TypeError:
+            vrow = st.container()
+        with vrow:
+            vc1, vc2, vc3 = st.columns(3, gap="small")
+            with vc1:
+                if st.button("Stop" if playing else "Watch", key=("tgb_r_vw_" if playing else "tgb_b_vw_") + str(i), use_container_width=True):
+                    st.session_state.selected_video = "" if playing else video["url"]
+                    st.rerun()
+            with vc2:
+                if st.button("Summary", key="tgb_g_vs_" + str(i), use_container_width=True):
+                    set_pending(f"Make summary of {video['title']} in 10 points. Simple English.")
+            with vc3:
+                if st.button("Quiz", key="tgb_y_vq_" + str(i), use_container_width=True):
+                    set_pending(f"Make 5 MCQs on {video['title']} with options and answers. Simple English.")
 
 st.divider()
-st.markdown("<div class='foot'>Made with love by <b>Viraj &amp; Swapnil</b><br>D.R High School, Nandurbar - NeuroDocs AI 2026</div>", unsafe_allow_html=True)
+msg_txt = st.text_area("Your message", key="contact_msg", height=90, placeholder="Write your message here, then tap Open Gmail below...", label_visibility="collapsed")
+st.markdown(contact_html(msg_txt, str(st.session_state.user or "Student")), unsafe_allow_html=True)
+st.markdown("<div class='foot'>Made with love by <b>Viraj</b><br>D.R High School, Nandurbar - NeuroDocs AI 2026</div>", unsafe_allow_html=True)
